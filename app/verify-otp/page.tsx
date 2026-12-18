@@ -190,6 +190,26 @@ function VerifyOtpInner() {
   const firstInputRef = useRef<HTMLInputElement | null>(null);
   const mountedAt = useRef<number>(Date.now());
 
+  /*
+   * The mount effect below fires the OTP request EXACTLY ONCE.
+   *
+   * `requestCode` is a plain function declared inside the component,
+   * so it is re-created on every render; listing it (or `phoneParam`)
+   * as a dependency would re-run the effect on every render and
+   * re-send the SMS — burning the server-side rate limit and
+   * resetting the resend countdown in a loop.
+   *
+   * Refs are exempt from `react-hooks/exhaustive-deps`, so the
+   * effect keeps its `[]` dependency list while still reading the
+   * CURRENT values. The captured `requestCode` closes over the
+   * `phoneParam` from the render in which the ref was last written,
+   * which is the same value the mount effect would have used.
+   */
+  const phoneParamRef = useRef<string>(phoneParam);
+  const requestCodeRef = useRef<() => Promise<void>>(async () => {});
+  phoneParamRef.current = phoneParam;
+  requestCodeRef.current = requestCode;
+
   useEffect(() => {
     // Auto-focus the first box
     inputRefs.current[0]?.focus();
@@ -197,7 +217,7 @@ function VerifyOtpInner() {
     // (or a dev_code in dev mode). Only when we actually know the
     // phone — without `?phone=` the request would 400 and log a
     // console error on every direct visit to this page.
-    if (phoneParam) void requestCode();
+    if (phoneParamRef.current) void requestCodeRef.current();
   }, []);
 
   // Resend countdown

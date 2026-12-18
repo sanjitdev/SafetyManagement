@@ -64,6 +64,7 @@
  */
 
 import type { TicketStatus } from '@prisma/client';
+import { nowIso, nowMs } from '@/lib/format/clock';
 
 // ---------------------------------------------------------------------------
 // Input shapes
@@ -494,7 +495,7 @@ export function buildEngagementSignals(input: {
 }): AdoptionEngagementSignal[] {
   // --- Staff activity -------------------------------------------------
   const staffIds = new Set(input.staff.map((s) => s.id));
-  const activeSince = shiftDays(new Date().toISOString(), 7);
+  const activeSince = shiftDays(nowIso(), 7);
   const activeStaff = new Set<string>();
   for (const s of input.sessions) {
     if (!staffIds.has(s.userId)) continue;
@@ -602,7 +603,7 @@ export function buildHealthFlags(input: HealthFlagInputs): AdoptionHealthFlag[] 
   const flags: AdoptionHealthFlag[] = [];
 
   // 1. Staff who haven't been seen for 7 days.
-  const staleThreshold = shiftDays(new Date().toISOString(), 7);
+  const staleThreshold = shiftDays(nowIso(), 7);
   const staleDispatchers = input.staffLastSeen.filter(
     (s) =>
       s.role === 'dispatcher' &&
@@ -765,7 +766,7 @@ export function buildAdoptionDashboard(
 
   // --- Health flags ----------------------------------------------------
   const healthFlags = buildHealthFlags(
-    buildHealthFlagInput(input, currentTickets, resolvedCurrent),
+    buildHealthFlagInput(input, currentTickets),
   );
 
   // --- Comparison ------------------------------------------------------
@@ -837,7 +838,6 @@ export function averageResolveDuration(
 function buildHealthFlagInput(
   input: AdoptionDashboardInput,
   currentTickets: AdoptionTicketRow[],
-  currentResolved: AdoptionTicketRow[],
 ): HealthFlagInputs {
   // Staff last-seen: MAX(Session.lastSeenAt) per staff member.
   const lastSeenByStaff = new Map<string, string>();
@@ -854,7 +854,8 @@ function buildHealthFlagInput(
   }));
 
   // Unassigned backlog: tickets still unassigned, oldest first.
-  const now = Date.now();
+  // The age is RENDERED, so it reads the shared pinned clock.
+  const now = nowMs();
   const unassigned = currentTickets.filter(
     (t) => t.assignedCrewId === null && t.status === 'submitted',
   );
@@ -868,7 +869,7 @@ function buildHealthFlagInput(
 
   // Silent wards: no reports in the last 14 days.
   const silentDays = 14;
-  const cutoff = shiftDays(new Date().toISOString(), silentDays);
+  const cutoff = shiftDays(nowIso(), silentDays);
   const wardsWithRecentReports = new Set(
     currentTickets
       .filter((t) => {

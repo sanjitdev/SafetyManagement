@@ -18,6 +18,19 @@
  * a screenshot, and any console/page errors. The output feeds
  * `docs/role-experience-report.md`.
  *
+ * IT IS A GATE
+ * ------------
+ * Every step records an outcome (`pass` / `gap` / `blocker`). A `gap`
+ * or a `blocker` now FAILS the run: the observation list is the
+ * assertion set, and the report file is the evidence.
+ *
+ * It used to be an audit that only reported what it found. A run with
+ * eight gaps and a blocker still exited green, because the only
+ * assertion was `expect(ticketId).not.toBe('')`. The report was
+ * written to disk, so the failures were visible — to anyone who went
+ * looking for them, which was nobody, because the suite said it
+ * passed.
+ *
  * BACKEND
  * -------
  * Runs against real Postgres by default (`CITYFIX_DEV_STORE` unset).
@@ -198,11 +211,17 @@ async function loginAs(
   expectedHome: string,
 ): Promise<{ ok: boolean; landedOn: string }> {
   await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(900); // let the localStorage-restore effect settle
+  // Wait for the FORM to hydrate, not for a fixed delay. The submit
+  // button is a plain `<button type="submit">` inside a
+  // `<form onSubmit={...}>`, so the handler belongs to the FORM —
+  // waiting for a click handler on the button waits forever. A click
+  // that lands before hydration is swallowed silently, and the
+  // symptom looks like a product bug.
+  await waitForHydrated(page, 'form');
   await page.fill('input[type="tel"]', phone);
   await page.fill('input[type="password"]', PASSWORD);
-  await page.waitForTimeout(200);
   const submit = page.locator('button[type="submit"]');
+  await submit.waitFor({ state: 'visible', timeout: 15_000 });
   if (await submit.isDisabled()) {
     return { ok: false, landedOn: page.url() };
   }
@@ -216,7 +235,6 @@ async function loginAs(
     // The redirect may land somewhere else (e.g. a role the mapping
     // does not cover) — the caller inspects `landedOn`.
   }
-  await page.waitForTimeout(800);
   return { ok: true, landedOn: new URL(page.url()).pathname };
 }
 
@@ -606,8 +624,25 @@ test.describe('Role walkthrough — every persona, start to finish', () => {
       watchErrors(page, errorsByRole[role]);
 
       // --- Step C1: anonymous landing ------------------------------------
-      await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+      //
+      // `?landing=1` is REQUIRED here. In dev-store mode `app/page.tsx`
+      // renders the dev persona switcher instead of the public
+      // landing — deliberately, so the local dev surface is a
+      // one-click demo. The `?landing=1` flag forces the REAL public
+      // landing, which is the surface an anonymous visitor actually
+      // sees in production. Without it this step was reading the dev
+      // banner's prose and reporting a gap that does not exist.
+      await page.goto(`${BASE}/?landing=1`, { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
+      // The landing is a server-rendered surface, but the CTA row is
+      // inside the interactive experience, so wait for the LINK
+      // itself rather than a fixed sleep.
+      const landingCta = page
+        .locator('a[href="/register?next=/report/location"]')
+        .first();
+      await landingCta
+        .waitFor({ state: 'visible', timeout: 20_000 })
+        .catch(() => undefined);
       const anonText = await bodyText(page);
       const anonOk =
         anonText.includes('রিপোর্ট') || anonText.includes('Report');
@@ -844,7 +879,21 @@ test.describe('Role walkthrough — every persona, start to finish', () => {
       }
 
       // --- Step C11: summary + dedup decision ------------------------------
+      //
+      // The summary step is reached ONLY when the submit produced a
+      // DEDUP MATCH. `app/report/(create)/note/page.tsx:137-148`
+      // branches on `body.dedup_match`: a match writes the dedup
+      // context and routes to `/report/summary`; no match routes
+      // STRAIGHT to `/report/:id/submitted`.
+      //
+      // So "reached the summary" is not a universal expectation — it
+      // depends on whether a nearby similar report existed. This step
+      // therefore asserts the ACTUAL contract: the citizen landed on
+      // ONE of the two legitimate outcomes, and in both cases the
+      // platform reached a decision (a ticket was created, and the
+      // citizen was told which).
       const atSummary = /\/report\/summary/.test(page.url());
+      const atSubmitted = /\/report\/[^/]+\/submitted/.test(page.url());
       if (atSummary) {
         await capture(page, 'c11-citizen-report-summary');
         const linkExisting = page.getByTestId('report-summary-link');
@@ -886,12 +935,31 @@ test.describe('Role walkthrough — every persona, start to finish', () => {
             })
             .catch(() => undefined);
         }
+      } else if (atSubmitted) {
+        // No dedup match: the report was created directly and the
+        // citizen was taken straight to the confirmation page. This
+        // is the documented path, not a gap — the walkthrough used to
+        // report it as one, which was a false negative.
+        observe({
+          role,
+          step: 'C11 — dedup decision at the summary',
+          outcome: 'pass',
+          detail:
+            'No nearby duplicate matched, so the report was created directly and the citizen went straight to the confirmation page — the dedup check did not intercept a first-time report.',
+        });
+        observe({
+          role,
+          step: 'C12 — the citizen confirms before submitting',
+          outcome: 'pass',
+          detail:
+            'Not applicable on the no-match path: there was nothing to disambiguate, so no extra confirmation was asked for.',
+        });
       } else {
         observe({
           role,
           step: 'C11 — dedup decision at the summary',
           outcome: 'gap',
-          detail: `Never reached /report/summary (at ${new URL(page.url()).pathname}).`,
+          detail: `The report reached neither /report/summary nor the confirmation page (at ${new URL(page.url()).pathname}).`,
         });
       }
 
@@ -1158,89 +1226,117 @@ test.describe('Role walkthrough — every persona, start to finish', () => {
       let crewName = '';
       let assignDetail = '';
       if (await crewSelect.isVisible().catch(() => false)) {
-        // The roster arrives in a SECOND fetch that starts only once
-        // the ticket itself has loaded (`app/dispatcher/tickets/[id]`
-        // fetches the ticket, then fetches `crew-for-ward` with the
-        // ticket's categoryId). Reading the `<option>` list right
-        // after the fixed hydration sleep therefore samples an EMPTY
-        // select — the placeholder option only — and the spec reports
-        // "no usable options" when the roster is perfectly fine.
+        // The picker is the product's own `Combobox`, NOT a native
+        // `<select>`. Wave 4 / bolt 009-005 replaced the native
+        // picker with a searchable one: a text input carrying
+        // `role="combobox"`, and the options are `role="option"`
+        // list items with a `data-value` attribute
+        // (`components/ui/Combobox.tsx`).
         //
-        // Wait for a real roster option to appear.
-        await crewSelect
-          .locator('option')
-          .nth(1)
-          .waitFor({ state: 'attached', timeout: 20_000 })
-          .catch(() => undefined);
+        // This step used to read `crewSelect.locator('option')` —
+        // native `<option>` elements. A Combobox renders none, so
+        // the locator found zero nodes and the step reported "the
+        // crew picker offered no usable option (options: [])" while
+        // the roster was perfectly fine. That was a HARNESS artifact
+        // masquerading as a product gap: it also broke the whole
+        // crew leg, because the ticket was never assigned, so the
+        // crew could not see it (K2/K3) and could not work it
+        // (K4/K5/K6). Five of the eight gaps were one mistake here.
+        //
+        // The roster also arrives in a SECOND fetch that starts only
+        // once the ticket itself has loaded (`app/dispatcher/tickets/
+        // [id]` fetches the ticket, then fetches `crew-for-ward`
+        // with the ticket's categoryId). So the options must be
+        // WAITED FOR, not sampled.
+        const crewInput = crewSelect.locator('input[role="combobox"]');
+        const inputReady = await crewInput
+          .waitFor({ state: 'visible', timeout: 20_000 })
+          .then(() => true)
+          .catch(() => false);
 
-        const options = await crewSelect.locator('option').allTextContents();
-        // The picker carries a placeholder option meaning "not assigned
-        // yet". That placeholder is NOT a crew — selecting it leaves the
-        // ticket with no crew, which is why the crew's list came up
-        // empty. Filter it out and pick a real roster entry.
-        //
-        // DISABLED OPTIONS MATTER. A crew member who is already at
-        // `CREW_CAPACITY_LIMIT` (lib/dispatcher/crew-capacity.ts)
-        // renders their `<option disabled>` — the product refuses the
-        // assignment. Selecting one makes Playwright retry for the
-        // full test timeout and then fail the whole spec, so the
-        // disabled ones have to be excluded from the candidate list.
-        //
-        // Read each option's `disabled` flag alongside its text.
-        const optionStates = await crewSelect
-          .locator('option')
-          .evaluateAll((nodes) =>
+        if (!inputReady) {
+          assignDetail =
+            'The crew picker rendered without its searchable input, so no roster could be read.';
+        } else {
+          // Open the list. The Combobox filters on the input's
+          // text, so an empty query lists the whole roster.
+          await crewInput.click();
+          await crewInput.fill('');
+
+          const optionLocator = page.locator('[role="option"][data-value]');
+          await optionLocator
+            .first()
+            .waitFor({ state: 'visible', timeout: 20_000 })
+            .catch(() => undefined);
+
+          // Read each option's label and its disabled flag.
+          //
+          // DISABLED OPTIONS MATTER. A crew member already at
+          // `CREW_CAPACITY_LIMIT` (lib/dispatcher/crew-capacity.ts)
+          // renders disabled — the product refuses the assignment.
+          // Clicking one would make Playwright retry for the full
+          // test timeout and then fail the whole spec, so the
+          // disabled ones have to be excluded from the candidates.
+          const optionStates = await optionLocator.evaluateAll((nodes) =>
             nodes.map((n) => ({
-              text: (n as HTMLOptionElement).textContent ?? '',
-              disabled: (n as HTMLOptionElement).disabled,
+              value: (n as HTMLElement).getAttribute('data-value') ?? '',
+              text: (n as HTMLElement).textContent ?? '',
+              disabled:
+                (n as HTMLElement).getAttribute('aria-disabled') === 'true' ||
+                (n as HTMLElement).hasAttribute('disabled'),
             })),
           );
-        const usable = optionStates.filter(
-          (o) =>
-            o.text.trim() &&
-            !o.disabled &&
-            !/choose|নির্বাচন|select/i.test(o.text) &&
-            !/নিয়োগ করা হয়নি|not assigned/i.test(o.text),
-        );
-        const atCapacity = optionStates.filter(
-          (o) =>
-            o.disabled &&
-            o.text.trim() &&
-            !/choose|নির্বাচন|select/i.test(o.text) &&
-            !/নিয়োগ করা হয়নি|not assigned/i.test(o.text),
-        );
-        if (usable.length > 0) {
-          crewName = usable[0].text.trim();
-          await crewSelect.selectOption({ label: crewName });
-          await page.getByTestId('dispatcher-assign-save').click();
-          // The save POST is a compare-and-swap write; on a cold
-          // `next dev` route the first POST pays the lazy-compile
-          // cost. Wait for the success marker rather than sleeping.
-          const success = await page
-            .getByTestId('dispatcher-assign-success')
-            .waitFor({ state: 'visible', timeout: 20_000 })
-            .then(() => true)
-            .catch(() => false);
-          assignOk = success;
-          assignDetail = success
-            ? `Assigned "${crewName}" to the report.${
-                atCapacity.length
-                  ? ` ${atCapacity.length} roster member(s) were at their capacity limit and were correctly not selectable (${atCapacity
-                      .map((o) => o.text.trim())
-                      .join(', ')}).`
-                  : ''
-              }`
-            : `The assign save did not confirm — the picker offered "${crewName}" but the save did not report success.`;
-        } else if (atCapacity.length > 0) {
-          // Every roster member is at capacity. That is the product
-          // working as designed (the capacity limit exists to stop a
-          // crew being overloaded), not a defect — but the walkthrough
-          // cannot continue, so say exactly why.
-          assignDetail = `Every crew member in scope is at their capacity limit, so the dispatcher cannot assign anyone yet (${atCapacity
-            .map((o) => o.text.trim())
-            .join(', ')}). The capacity limit is enforced correctly; the walkthrough needs a crew with headroom.`;
-        } else {
-          assignDetail = `The crew picker offered no usable option (options: ${JSON.stringify(options)}).`;
+
+          const usable = optionStates.filter(
+            (o) =>
+              o.text.trim() &&
+              !o.disabled &&
+              !/choose|নির্বাচন|select/i.test(o.text) &&
+              !/নিয়োগ করা হয়নি|not assigned/i.test(o.text),
+          );
+          const atCapacity = optionStates.filter(
+            (o) =>
+              o.disabled &&
+              o.text.trim() &&
+              !/choose|নির্বাচন|select/i.test(o.text) &&
+              !/নিয়োগ করা হয়নি|not assigned/i.test(o.text),
+          );
+
+          if (usable.length > 0) {
+            crewName = usable[0].text.trim();
+            await page
+              .locator(`[role="option"][data-value="${usable[0].value}"]`)
+              .click();
+            await page.getByTestId('dispatcher-assign-save').click();
+            // The save POST is a compare-and-swap write; on a cold
+            // `next dev` route the first POST pays the lazy-compile
+            // cost. Wait for the success marker rather than sleeping.
+            const success = await page
+              .getByTestId('dispatcher-assign-success')
+              .waitFor({ state: 'visible', timeout: 20_000 })
+              .then(() => true)
+              .catch(() => false);
+            assignOk = success;
+            assignDetail = success
+              ? `Assigned "${crewName}" to the report.${
+                  atCapacity.length
+                    ? ` ${atCapacity.length} roster member(s) were at their capacity limit and were correctly not selectable (${atCapacity
+                        .map((o) => o.text.trim())
+                        .join(', ')}).`
+                    : ''
+                }`
+              : `The assign save did not confirm — the picker offered "${crewName}" but the save did not report success.`;
+          } else if (atCapacity.length > 0) {
+            // Every roster member is at capacity. That is the product
+            // working as designed (the capacity limit exists to stop a
+            // crew being overloaded), not a defect — but the walkthrough
+            // cannot continue, so say exactly why.
+            assignDetail = `Every crew member in scope is at their capacity limit, so the dispatcher cannot assign anyone yet (${atCapacity
+              .map((o) => o.text.trim())
+              .join(', ')}). The capacity limit is enforced correctly; the walkthrough needs a crew with headroom.`;
+          } else {
+            assignDetail = `The crew picker offered no usable option (options: ${JSON.stringify(optionStates)}).`;
+          }
         }
       } else {
         assignDetail = 'No crew picker found on the dispatcher ticket detail.';
@@ -1943,9 +2039,35 @@ test.describe('Role walkthrough — every persona, start to finish', () => {
     // eslint-disable-next-line no-console
     console.log('=====================================================\n');
 
-    // The walkthrough is an audit, not a gate — it reports what it
-    // found. We only hard-fail if the whole chain broke (no ticket
-    // was ever created), because then nothing was exercised.
+    // The walkthrough is a GATE.
+    //
+    // It used to be an audit that only reported what it found: a
+    // single `expect(ticketId).not.toBe('')` at the end meant a run
+    // with eight gaps and a blocker still exited GREEN. The report
+    // was written to disk, so the failures were visible — to anyone
+    // who went looking for them, which was nobody, because the suite
+    // said it passed.
+    //
+    // Now every step that recorded a `gap` or a `blocker` fails the
+    // run. The observation list IS the assertion set; the report file
+    // is the evidence.
     expect(ticketId, 'the citizen report was never created').not.toBe('');
+
+    const failures = observations.filter(
+      (o) => o.outcome === 'gap' || o.outcome === 'blocker',
+    );
+    expect(
+      failures,
+      failures.length === 0
+        ? 'the walkthrough found no gaps'
+        : `the walkthrough found ${failures.length} problem(s):\n` +
+          failures
+            .map(
+              (f) =>
+                `  [${f.outcome.toUpperCase()}] (${f.role}) ${f.step}\n` +
+                `      ${f.detail}`,
+            )
+            .join('\n'),
+    ).toHaveLength(0);
   });
 });

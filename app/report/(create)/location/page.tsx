@@ -56,7 +56,7 @@ import {
   clampToGeofence,
   inGeofence,
 } from '@/lib/report-geofence';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { ReportFlowSkeleton } from '@/components/ui/Skeleton';
 
@@ -414,10 +414,25 @@ export default function LocationPage() {
           }}
         />
 
-        {/* Mobile-only geofence banner overlay (above the map) */}
+        {/*
+          The out-of-bounds banner over the map.
+
+          It is shown ONLY on a narrow viewport: above 1180px the map
+          and the confirm card stand side by side and the card
+          already carries the same title and body, so a second copy
+          painted over the map was covering the thing the citizen was
+          asked to look at. Below 1180px the card is below the fold
+          and this banner is the only immediate signal.
+
+          The rule that decides it lives in `app/globals.css` under
+          `.report-geofence-overlay` — the class was referenced here
+          but had never been written, which is why the banner was NOT
+          mobile-only in practice.
+        */}
         {outOfBounds && (
           <div
             className="report-geofence-overlay"
+            data-testid="report-geofence-overlay"
             role="alert"
             style={{
               position: 'absolute',

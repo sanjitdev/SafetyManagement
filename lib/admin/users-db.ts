@@ -46,7 +46,7 @@
 
 import { prisma } from '@/lib/db';
 import { db } from '@/lib/db-switch';
-import { getStore } from '@/lib/dev-store';
+import { getStore, devDb } from '@/lib/dev-store';
 import { isDevStore } from '@/lib/dev-store';
 import type {
   AdminCrewRow,
@@ -109,13 +109,32 @@ export async function listCityUsers(cityId: string): Promise<AdminUserRow[]> {
 /**
  * List the city's crews.
  *
- * The dev store has no `crews` collection (the `Crew` model landed
- * with the Prisma migration), so the dev path returns an empty list
- * and `lib/admin/users.ts` falls back to synthesising crew keys from
- * the (ward, department) pair.
+ * Both backends now carry a `Crew` collection: the Prisma path
+ * reads the `crew` table, and the dev store seeds the SAME three
+ * teams the Prisma seed writes (`prisma/seed.ts` →
+ * `DHAKA_CREWS`).
+ *
+ * This used to short-circuit to `[]` under `isDevStore()`, which
+ * pushed `lib/admin/users.ts` → `resolveCrews` onto its SYNTHESIS
+ * branch: the dev console invented crew names from each member's
+ * (ward, department) pair instead of reading the real teams. That
+ * meant the dev-mode admin console exercised a code path production
+ * never takes, and the crew names it rendered could not match the
+ * production ones.
+ *
+ * Reading the dev store's `crews` map closes that gap.
  */
 export async function listCityCrews(cityId: string): Promise<AdminCrewRow[]> {
-  if (isDevStore()) return [];
+  if (isDevStore()) {
+    const rows = devDb.crew.findMany({ where: { cityId } });
+    return rows.map((c) => ({
+      id: c.id,
+      cityId: c.cityId,
+      name: c.name,
+      nameBn: c.nameBn ?? null,
+      departmentId: c.departmentId ?? null,
+    }));
+  }
   const rows = await prisma.crew.findMany({
     where: { cityId },
     select: {
@@ -304,6 +323,12 @@ export async function createCityUser(
       passwordHash: input.passwordHash,
       wardId: input.wardId,
       departmentId: input.departmentId,
+      // WO-003 — the crew TEAM the new member is provisioned into.
+      // The Prisma path below writes the same column. Dropping it
+      // here would mean a dev-mode provisioned crew member never
+      // shows up in their team's member list, while the production
+      // one does.
+      crewId: input.crewId ?? null,
       languageOverride: null,
       webAuthnCredentials: null,
       webAuthnChallenge: null,
@@ -318,6 +343,7 @@ export async function createCityUser(
       phone: user.phone,
       wardId: user.wardId,
       departmentId: user.departmentId,
+      crewId: input.crewId ?? null,
       createdAt: null,
       updatedAt: null,
     };
@@ -393,6 +419,9 @@ export async function updateCityUser(
       phone: next.phone,
       wardId: next.wardId,
       departmentId: next.departmentId,
+      // WO-003 — echo the crew TEAM back, so a dev-mode regroup
+      // returns the same payload the Prisma path returns.
+      crewId: next.crewId ?? null,
       createdAt: null,
       updatedAt: null,
     };

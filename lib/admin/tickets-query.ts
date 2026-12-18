@@ -163,39 +163,27 @@ export async function listTicketsForAdmin(
   const trimmed = filtered.slice(0, limit);
   const hasMore = filtered.length > limit;
 
-  // Load the trail for each kept row and serialise as the admin role.
-  // N+1 for the dev store; v1.1 should batch via
-  // `db.ticket.findManyWithTrails`.
-  const tickets = await Promise.all(
-    trimmed.map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      if (!withTrail) {
-        return serializeTicketForRole(
-          t as never,
-          [],
-          'admin',
-          'bn',
-        );
-      }
-      /*
-       * Resolve the actor roles per row so the admin trail says who
-       * acted in which role (Rahim the citizen, Habib the
-       * dispatcher, Rashid the crew). The list already fans out one
-       * `getTicketWithTrail` per row, so the extra role lookup does
-       * not change the query shape.
-       */
-      const actorRoles = await buildActorRoleMap(
-        withTrail.trail.map((e) => e.actorId),
-      );
-      return serializeTicketForRole(
-        withTrail,
-        withTrail.trail,
-        'admin',
-        'bn',
-        actorRoles,
-      );
-    }),
-  );
+  // Batch-load trails + joins and actor roles in two round-trips instead
+  // of one query per row.
+  const withTrails = await db.ticket.findManyWithTrails(trimmed.map((t) => t.id));
+  const withTrailById = new Map(withTrails.map((t) => [t.id, t]));
+  const allActorIds = withTrails.flatMap((wt) => wt.trail.map((e) => e.actorId));
+  const actorRoles =
+    allActorIds.length > 0 ? await buildActorRoleMap(allActorIds) : {};
+
+  const tickets = trimmed.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    if (!withTrail) {
+      return serializeTicketForRole(t as never, [], 'admin', 'bn');
+    }
+    return serializeTicketForRole(
+      withTrail,
+      withTrail.trail,
+      'admin',
+      'bn',
+      actorRoles,
+    );
+  });
 
   return {
     tickets,

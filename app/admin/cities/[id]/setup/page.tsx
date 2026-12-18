@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { AdminPageSkeleton } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/components/useLanguage';
 import { useSession } from '@/components/SessionProvider';
@@ -43,7 +43,7 @@ export default function CitySetupPage() {
   const pathname = usePathname();
   const params = useParams<{ id: string }>();
   const id = params.id;
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();

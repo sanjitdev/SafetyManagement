@@ -116,7 +116,12 @@ describe('platform transitions', () => {
     // has been overtaken updates zero rows instead of clobbering.
     expect(ticketUpdateWhere).toHaveBeenCalledWith({
       where: { id: 't1', status: 'submitted', version: 0 },
-      data: { status: 'routed', version: 1 },
+      data: {
+        status: 'routed',
+        version: 1,
+        routedAt: expect.any(String),
+        firstResponseAt: expect.any(String),
+      },
     });
     expect(trailCreate).toHaveBeenCalledWith({
       data: {
@@ -150,6 +155,7 @@ describe('platform transitions', () => {
       data: {
         status: 'resolved',
         version: 4,
+        firstResponseAt: expect.any(String),
         resolvedAt: expect.any(String),
         // The dedup key is released when the ticket leaves the open
         // statuses, so the spot can be reported again (2026-11-08).
@@ -253,7 +259,12 @@ describe('platform transitions', () => {
 
       expect(ticketUpdateWhere).toHaveBeenCalledWith({
         where: { id: 't1', status: 'submitted', version: 0 },
-        data: { status: 'routed', version: 1 },
+        data: {
+          status: 'routed',
+          version: 1,
+          routedAt: expect.any(String),
+          firstResponseAt: expect.any(String),
+        },
       });
     });
   });

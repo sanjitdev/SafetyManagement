@@ -385,6 +385,26 @@ const SERIALIZED_TICKET_SCHEMA: JsonSchema = {
       description:
         'When a dispatcher last set the priority band. `null` means the report has never been triaged — the state the dispatcher queue sorts ahead of a triaged report in the same band. Staff-only.',
     },
+    routedAt: {
+      type: ['string', 'null'],
+      format: 'date-time',
+      description: 'When the report was routed to a department/ward. Staff-only.',
+    },
+    firstResponseAt: {
+      type: ['string', 'null'],
+      format: 'date-time',
+      description: 'When a dispatcher first touched or acknowledged the report. Staff-only.',
+    },
+    assignedAt: {
+      type: ['string', 'null'],
+      format: 'date-time',
+      description: 'When the report was assigned to its current crew member. Staff-only.',
+    },
+    startedAt: {
+      type: ['string', 'null'],
+      format: 'date-time',
+      description: 'When field work started (transitioned to `in_progress`). Staff-only.',
+    },
   },
 };
 
@@ -840,6 +860,7 @@ export const openapiSpec: OpenApiObject = {
     { name: 'Activity', description: 'City activity feeds — one personal, one public.' },
     { name: 'Geo', description: 'Public city geography — ward boundaries.' },
     { name: 'Misc', description: 'Push subscriptions, report bootstrap, and profile.' },
+    { name: 'Health', description: 'Liveness probe for the deployment platform.' },
   ],
   security: [],
   paths: {},
@@ -1079,6 +1100,49 @@ export const openapiPaths: Record<string, PathItem> = {
             },
           },
         },
+      },
+    },
+  },
+  '/api/health': {
+    get: {
+      tags: ['Health'],
+      summary: 'Liveness probe',
+      description:
+        'Checks that the data path works — one cheap query against the seeded city. Answers 200 when the app and its database are reachable, and 503 when the data path is broken (the database rejected the query, did not answer within 5s, or has no seeded city). Never cached: a cached 200 would be a green light for a deployment that has since broken. Unauthenticated by necessity — a probe cannot log in — and it exposes nothing sensitive.',
+      operationId: 'getHealth',
+      security: [],
+      responses: {
+        '200': jsonResponse('The app is up and its data path works.', {
+          type: 'object',
+          required: ['status', 'store', 'checks', 'durationMs', 'timestamp'],
+          properties: {
+            status: { type: 'string', enum: ['ok'] },
+            store: { type: 'string', enum: ['dev-store', 'postgres'] },
+            checks: {
+              type: 'object',
+              required: ['database'],
+              properties: { database: { type: 'string', enum: ['ok'] } },
+            },
+            durationMs: { type: 'number' },
+            timestamp: { type: 'string', format: 'date-time' },
+          },
+        }),
+        '503': jsonResponse('The app is up but its data path is broken.', {
+          type: 'object',
+          required: ['status', 'store', 'checks', 'durationMs', 'timestamp'],
+          properties: {
+            status: { type: 'string', enum: ['unhealthy'] },
+            store: { type: 'string', enum: ['dev-store', 'postgres'] },
+            checks: {
+              type: 'object',
+              required: ['database'],
+              properties: { database: { type: 'string', enum: ['error'] } },
+            },
+            reason: { type: 'string', description: 'Why the probe failed.' },
+            durationMs: { type: 'number' },
+            timestamp: { type: 'string', format: 'date-time' },
+          },
+        }),
       },
     },
   },
@@ -1678,6 +1742,7 @@ export const openapiPaths: Record<string, PathItem> = {
         queryParam('priority', 'Filter by triage priority band. `untriaged` matches reports no dispatcher has triaged yet. Omit to include every band.', { type: 'string', enum: ['low', 'normal', 'high', 'urgent', 'untriaged'] }),
         queryParam('ward', 'Filter by ward. Intersected with the session’s ward — it can never widen the scope.', { type: 'string', minLength: 1 }),
         queryParam('limit', 'Maximum rows to return.', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
         queryParam('cityId', 'Must match the session’s city, or the request is refused.', { type: 'string', minLength: 1 }),
       ],
       responses: {
@@ -1687,6 +1752,7 @@ export const openapiPaths: Record<string, PathItem> = {
           properties: {
             tickets: { type: 'array', items: { $ref: '#/components/schemas/SerializedTicket' } },
             pendingDedupCount: { type: 'integer', description: 'Pending dedup flags in the dispatcher’s ward.' },
+            nextCursor: { type: ['string', 'null'], description: 'Opaque cursor for the next page, or null when no more rows.' },
           },
         }),
         '400': { $ref: '#/components/responses/InvalidQuery' },
@@ -1707,6 +1773,7 @@ export const openapiPaths: Record<string, PathItem> = {
         queryParam('status', 'Comma-separated statuses. Defaults to `submitted,routed,in_progress`.', { type: 'string' }),
         queryParam('bbox', 'Bounding box as `swLat,swLng,neLat,neLng`.', { type: 'string' }),
         queryParam('limit', 'Maximum pins to return.', { type: 'integer', minimum: 1, maximum: 200, default: 200 }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
         queryParam('cityId', 'Must match the session’s city, or the request is refused.', { type: 'string', minLength: 1 }),
       ],
       responses: {
@@ -1734,6 +1801,7 @@ export const openapiPaths: Record<string, PathItem> = {
                 },
               },
             },
+            nextCursor: { type: ['string', 'null'] },
           },
         }),
         '400': { $ref: '#/components/responses/InvalidQuery' },
@@ -1754,6 +1822,7 @@ export const openapiPaths: Record<string, PathItem> = {
       parameters: [
         queryParam('filter', 'Which rows to include.', { type: 'string', enum: ['all', 'my_ward', 'my_crews'], default: 'all' }),
         queryParam('limit', 'Maximum rows to return.', { type: 'integer', minimum: 1, maximum: 200, default: 50 }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
         queryParam('cityId', 'Must match the session’s city, or the request is refused.', { type: 'string', minLength: 1 }),
       ],
       responses: {
@@ -1853,6 +1922,7 @@ export const openapiPaths: Record<string, PathItem> = {
               },
             },
             generatedAt: { type: 'string', format: 'date-time' },
+            nextCursor: { type: ['string', 'null'] },
           },
         }),
         '400': { $ref: '#/components/responses/InvalidQuery' },
@@ -2070,7 +2140,10 @@ export const openapiPaths: Record<string, PathItem> = {
       description:
         'Lists the dedup flags awaiting a dispatcher decision, with both the newly-filed report and the report it may duplicate.',
       operationId: 'dispatcherDedupFlags',
-      parameters: [queryParam('limit', 'Maximum flags to return.', { type: 'integer', minimum: 1, maximum: 100, default: 50 })],
+      parameters: [
+        queryParam('limit', 'Maximum flags to return.', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
+      ],
       responses: {
         '200': jsonResponse('The pending flags.', {
           type: 'object',
@@ -2093,6 +2166,7 @@ export const openapiPaths: Record<string, PathItem> = {
                 },
               },
             },
+            nextCursor: { type: ['string', 'null'] },
           },
         }),
         '400': { $ref: '#/components/responses/InvalidQuery' },
@@ -2378,13 +2452,18 @@ export const openapiPaths: Record<string, PathItem> = {
       parameters: [
         queryParam('status', 'Filter by status. Omit to include both `routed` and `in_progress`.', { type: 'string', enum: ['routed', 'in_progress'] }),
         queryParam('limit', 'Maximum rows to return.', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+        queryParam('scope', 'Set to `history` to include completed/closed assignments.', { type: 'string', enum: ['open', 'history'] }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
         queryParam('cityId', 'Must match the session’s city, or the request is refused.', { type: 'string', minLength: 1 }),
       ],
       responses: {
         '200': jsonResponse('The work list.', {
           type: 'object',
           required: ['tickets'],
-          properties: { tickets: { type: 'array', items: { $ref: '#/components/schemas/SerializedTicket' } } },
+          properties: {
+            tickets: { type: 'array', items: { $ref: '#/components/schemas/SerializedTicket' } },
+            nextCursor: { type: ['string', 'null'] },
+          },
         }),
         '400': { $ref: '#/components/responses/InvalidQuery' },
         '401': { $ref: '#/components/responses/Unauthorized' },
@@ -2498,12 +2577,16 @@ export const openapiPaths: Record<string, PathItem> = {
       parameters: [
         queryParam('status', 'Filter by status.', { type: 'string', enum: ['submitted', 'routed', 'in_progress', 'resolved', 'closed', 'cancelled'] }),
         queryParam('limit', 'Maximum rows to return.', { type: 'integer', minimum: 1, maximum: 50, default: 20 }),
+        queryParam('cursor', 'Opaque pagination cursor from the previous response’s `nextCursor`.', { type: 'string', minLength: 1 }),
       ],
       responses: {
         '200': jsonResponse('The activity feed.', {
           type: 'object',
           required: ['tickets'],
-          properties: { tickets: { type: 'array', items: { $ref: '#/components/schemas/SerializedTicket' } } },
+          properties: {
+            tickets: { type: 'array', items: { $ref: '#/components/schemas/SerializedTicket' } },
+            nextCursor: { type: ['string', 'null'] },
+          },
         }),
         '400': { $ref: '#/components/responses/InvalidInput' },
         '401': { $ref: '#/components/responses/Unauthorized' },

@@ -210,3 +210,109 @@ describe('the shared session is fetched once per page load', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * A server that did not answer is NOT a sign-out.
+ *
+ * THE DEFECT THIS GUARDS
+ * ----------------------
+ * `fetchSession` used to answer `{ authenticated: false }` for ANY
+ * non-2xx from `/api/auth/status`, and for a network failure. The
+ * admin pages read `authenticated === false` as "signed out" and
+ * redirected to `/login`:
+ *
+ *   app/admin/tickets/page.tsx:100-104
+ *   app/admin/audit/page.tsx:96-100
+ *
+ * So a transient 500, a 429 from a proxy, or a slow dev-compile
+ * logged a perfectly valid session out of the UI and threw the user
+ * back at the login page — even though their session was fine.
+ *
+ * `/api/auth/status` always answers 200 today, so this was latent
+ * rather than active. But the endpoint sits behind no cache and no
+ * error envelope, so any future throw inside it becomes a spurious
+ * logout.
+ *
+ * The honest answer for "the server did not answer" is UNKNOWN
+ * (`authenticated: null`), which every consumer already handles by
+ * doing nothing — they all guard with `if (authenticated === null)
+ * return;`.
+ */
+describe('a server that did not answer is unknown, not signed out', () => {
+  /**
+   * Wait for the probe to SETTLE, then read the value.
+   *
+   * A bare `waitFor(() => expect(text).toBe('loading:none'))` would
+   * pass on the very first render — before the fetch has settled —
+   * and would therefore prove nothing. The 'loading' state is also
+   * what an UNKNOWN session renders as, so the assertion has to be
+   * made AFTER the response has been handled, and it has to
+   * distinguish "still in flight" from "settled as unknown".
+   */
+  async function settledValue(label: string): Promise<string> {
+    // The probe settles once the fetch has been handled. We wait for
+    // the fetch to have been CALLED and for the component to have
+    // re-rendered past the in-flight state.
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    // Two ticks: one for the fetch to settle, one for React to
+    // commit the state update.
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    return textOf(label);
+  }
+
+  it('reports unknown when the endpoint answers a non-2xx', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'unhandled' }),
+    });
+
+    render(
+      <SessionProvider>
+        <Probe label="probe" />
+      </SessionProvider>,
+    );
+
+    // `null` renders as 'loading' — the same text an in-flight probe
+    // renders. Crucially NOT 'false', which is what a signed-out
+    // session renders.
+    expect(await settledValue('probe')).toBe('loading:none');
+    expect(textOf('probe')).not.toBe('false:none');
+  });
+
+  it('reports unknown when the endpoint is unreachable', async () => {
+    fetchMock.mockRejectedValue(new Error('network down'));
+
+    render(
+      <SessionProvider>
+        <Probe label="probe" />
+      </SessionProvider>,
+    );
+
+    expect(await settledValue('probe')).toBe('loading:none');
+    expect(textOf('probe')).not.toBe('false:none');
+  });
+
+  it('still reports a genuine sign-out as signed out', async () => {
+    // The 200-with-authenticated-false case is the ONE that means
+    // "signed out", and it must keep working: the fix must not turn
+    // a real sign-out into an eternal spinner.
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ authenticated: false, session: null }),
+    });
+
+    render(
+      <SessionProvider>
+        <Probe label="probe" />
+      </SessionProvider>,
+    );
+
+    expect(await settledValue('probe')).toBe('false:none');
+  });
+});

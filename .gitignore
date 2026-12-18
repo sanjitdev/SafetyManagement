@@ -70,6 +70,22 @@ tests/tmp/
 !design-artifacts/**/*.png
 !public/**/*.png
 
+# The canonical screenshot sweep (scripts/capture-pages.mjs) writes
+# here: one PNG per route per viewport per theme, plus INDEX.md.
+#
+# The folder is a LOCAL ARTEFACT. It is a record of ONE sweep, not a
+# regression gate — the gate is tests-mockups/baselines/, regenerated
+# on CI (ubuntu-latest) because Chromium rasterises the Noto Sans
+# Bengali font differently per platform.
+#
+# The whole FOLDER is ignored rather than just its PNGs, so INDEX.md
+# is ignored with them. Half-committing the pair would leave an index
+# that points at files the repository does not have.
+#
+# To ship the sweep as documentation, remove this rule and commit the
+# folder deliberately.
+screenshots/
+
 # Next.js build output
 .next/
 # Separate build dir for a second dev server running against the same

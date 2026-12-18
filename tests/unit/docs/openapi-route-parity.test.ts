@@ -155,11 +155,11 @@ const documentedRoutes = new Map<string, Set<Method>>(
 
 describe('the route-handler surface', () => {
   test('every route file was found', () => {
-    // 65 as of 2026-11-17 (64 + the dispatcher ticket-priority route
-    // added by the triage-priority feature). The exact number
-    // is asserted because a silent drop to zero (a bad glob, a moved
-    // directory) would make every parity test vacuously pass.
-    expect(liveRoutes.size).toBe(65);
+    // 66 as of 2026-11-22 (65 + the liveness probe added by the
+    // backend-richening work). The exact number is asserted because a
+    // silent drop to zero (a bad glob, a moved directory) would make
+    // every parity test vacuously pass.
+    expect(liveRoutes.size).toBe(66);
   });
 
   test('every route file exports its handlers as named functions', () => {

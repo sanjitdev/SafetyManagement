@@ -344,7 +344,12 @@ export async function issueChallenge(
     id: c.credentialID,
     transports: c.transports,
   }));
-  const options = await generateAuthenticationOptions({
+  // The library's options object is NOT the payload — the assertion
+  // payload below is hand-built because it carries the RAW challenge
+  // (the ledger row's string), which the browser helper encodes
+  // itself. The call is kept because it VALIDATES the credential
+  // ids: it throws on a credential id that is not base64url.
+  await generateAuthenticationOptions({
     rpID: rpIdForHost(requestHost),
     timeout: WEBAUTHN_CEREMONY_TIMEOUT_MS,
     userVerification: 'preferred',

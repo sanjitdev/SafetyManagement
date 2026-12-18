@@ -49,6 +49,15 @@
  *
  * `window.next.router` remains available as a page-level fallback for
  * surfaces with no probeable element.
+ *
+ * ── Forms ────────────────────────────────────────────────────────
+ *
+ * The probe accepts `onSubmit` as well as `onClick`/`onChange`. A
+ * submit button inside a `<form onSubmit={...}>` carries NO click
+ * handler of its own — the handler belongs to the form — so a probe
+ * that only looked for `onClick`/`onChange` waited forever on the
+ * login page's submit button. Pass the FORM as the selector there,
+ * not the button.
  */
 
 import type { Page } from '@playwright/test';
@@ -81,9 +90,17 @@ export async function waitForHydrated(
       // A specific element was asked for: prove ITS handler is attached,
       // not merely that the tree around it hydrated.
       const props = (root as unknown as Record<string, unknown>)[key] as
-        | { onClick?: unknown; onChange?: unknown }
+        | { onClick?: unknown; onChange?: unknown; onSubmit?: unknown }
         | undefined;
-      return typeof props?.onClick === 'function' || typeof props?.onChange === 'function';
+      return (
+        typeof props?.onClick === 'function' ||
+        typeof props?.onChange === 'function' ||
+        // `onSubmit` matters for a FORM. A submit button inside a
+        // `<form onSubmit={...}>` carries no `onClick`/`onChange` of
+        // its own — the handler belongs to the form — so waiting for
+        // a click handler on the button waits forever.
+        typeof props?.onSubmit === 'function'
+      );
     },
     selector,
     { timeout },

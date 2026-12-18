@@ -39,12 +39,6 @@ const ROUTES = [
   { name: 'verify-otp', url: '/verify-otp' },
 ];
 
-const VIEWPORTS = [
-  { name: 'desktop', width: 1440, height: 900 },
-  { name: 'tablet', width: 1024, height: 768 },
-  { name: 'phone', width: 390, height: 844 },
-];
-
 const AUDIT_DIR = path.resolve(__dirname, '..', 'tests-mockups', 'audit', '02-live-audit.spec.ts');
 
 test.beforeAll(() => {

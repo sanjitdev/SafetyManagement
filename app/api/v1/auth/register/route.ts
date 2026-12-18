@@ -37,6 +37,8 @@ import { hashPassword } from '@/lib/auth/password';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
 import { writeAudit } from '@/lib/platform/audit';
 import { rateLimit } from '@/lib/platform/rate-limit';
+import { errorFields, logger } from '@/lib/platform/logger';
+import { requestIdFrom } from '@/lib/platform/request-context';
 import { randomUUID } from 'node:crypto';
 
 const RegisterInput = z.object({
@@ -69,6 +71,21 @@ function clientIp(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
+  // ── The log context for this request ──────────────────────────────
+  //
+  // Every log line below carries the SAME request id as the response
+  // header, so a failure can be traced from the header the citizen
+  // was given to the log line that explains it.
+  //
+  // The context is built ONCE, here, and spread into each call —
+  // building it per call site would let one call site forget the
+  // request id and produce a line that cannot be joined to anything.
+  const logCtx = {
+    requestId: requestIdFrom(req),
+    method: req.method,
+    path: req.nextUrl?.pathname ?? null,
+  };
+
   // Per-IP rate limit
   const ip = clientIp(req);
   const rl = rateLimit(`register:${ip}`);
@@ -108,7 +125,11 @@ export async function POST(req: NextRequest) {
   try {
     city = await db.city.findUniqueBySlug({ where: { slug: input.citySlug } });
   } catch (e) {
-    console.error('[register] city.findUniqueBySlug failed', { citySlug: input.citySlug, err: (e as Error).message, stack: (e as Error).stack });
+    logger.error('register.city_lookup_failed', {
+      ...logCtx,
+      citySlug: input.citySlug,
+      ...errorFields(e),
+    });
     return NextResponse.json({ error: 'server_error', stage: 'city_lookup', detail: (e as Error).message }, { status: 500 });
   }
   if (!city) {
@@ -143,7 +164,12 @@ export async function POST(req: NextRequest) {
       where: { cityId: city.id, phone },
     });
   } catch (e) {
-    console.error('[register] user.findFirst failed', { cityId: city.id, phone, err: (e as Error).message, stack: (e as Error).stack });
+    logger.error('register.user_find_first_failed', {
+      ...logCtx,
+      cityId: city.id,
+      phone,
+      ...errorFields(e),
+    });
     return NextResponse.json({ error: 'server_error', stage: 'user_findFirst', detail: (e as Error).message }, { status: 500 });
   }
   if (existing) {
@@ -162,7 +188,11 @@ export async function POST(req: NextRequest) {
       orderBy: { number: 'asc' },
     });
   } catch (e) {
-    console.error('[register] ward.findFirst failed', { cityId: city.id, err: (e as Error).message, stack: (e as Error).stack });
+    logger.error('register.ward_find_first_failed', {
+      ...logCtx,
+      cityId: city.id,
+      ...errorFields(e),
+    });
     return NextResponse.json({ error: 'server_error', stage: 'ward_findFirst', detail: (e as Error).message }, { status: 500 });
   }
   if (!ward) {
@@ -191,10 +221,26 @@ export async function POST(req: NextRequest) {
     // it. Surface as 409 instead of a generic 500.
     const err = e as { code?: string; meta?: { target?: string[] } };
     if (err.code === 'P2002') {
-      console.warn('[register] P2002 race', { userId, cityId: city.id, phone, target: err.meta?.target });
+      // A P2002 race is a HANDLED outcome — two concurrent
+      // registrations for the same phone, one of which wins. It is
+      // logged at `warn`, not `error`, so an alert on the error rate
+      // is not fired by ordinary contention.
+      logger.warn('register.phone_unique_race', {
+        ...logCtx,
+        userId,
+        cityId: city.id,
+        phone,
+        target: err.meta?.target,
+      });
       return NextResponse.json({ error: 'phone_already_registered' }, { status: 409 });
     }
-    console.error('[register] user.create failed', { userId, cityId: city.id, phone, err: (e as Error).message, stack: (e as Error).stack });
+    logger.error('register.user_create_failed', {
+      ...logCtx,
+      userId,
+      cityId: city.id,
+      phone,
+      ...errorFields(e),
+    });
     return NextResponse.json({ error: 'server_error', stage: 'user_create', detail: (e as Error).message }, { status: 500 });
   }
 
@@ -208,7 +254,12 @@ export async function POST(req: NextRequest) {
       departmentId: null,
     });
   } catch (e) {
-    console.error('[register] createSession failed', { userId, err: (e as Error).message, stack: (e as Error).stack });
+    logger.error('register.session_create_failed', {
+      ...logCtx,
+      userId,
+      cityId: city.id,
+      ...errorFields(e),
+    });
     return NextResponse.json({ error: 'server_error', stage: 'session_create', detail: (e as Error).message }, { status: 500 });
   }
   const { cookieValue, expiresAt } = sessionResult;
@@ -228,7 +279,28 @@ export async function POST(req: NextRequest) {
     actorId: userId,
     afterValue: { cityId: city.id, role: 'citizen' },
   }).catch((e) => {
-    console.error('[register] writeAudit failed', { userId, err: (e as Error).message });
+    // The registration SUCCEEDED — the user exists and the session
+    // is minted. The audit write failed, which is a real compliance
+    // gap (the registration is not in the audit log) but not a
+    // failure of the request. So the line is `error` — it needs
+    // attention — but the request still returns 201.
+    logger.error('register.write_audit_failed', {
+      ...logCtx,
+      userId,
+      ...errorFields(e),
+    });
+  });
+
+  // The success line. Without it, a registration that produced NO
+  // error line is indistinguishable from a registration that never
+  // reached the server — which is the exact ambiguity the request id
+  // was introduced to remove.
+  logger.info('register.succeeded', {
+    ...logCtx,
+    userId,
+    cityId: city.id,
+    wardId: ward.id,
+    role: 'citizen',
   });
 
   return NextResponse.json({ ok: true, userId }, { status: 201 });

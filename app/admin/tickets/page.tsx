@@ -15,14 +15,14 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from '@/components/SessionProvider';
 import { useLanguage } from '@/components/useLanguage';
 import { AdminTicketsFilters } from '@/components/AdminTicketsFilters';
 import { AdminTicketsTable } from '@/components/AdminTicketsTable';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import type { SerializedTicket } from '@/lib/serializers/ticket';
 import {
   type AdminTicketsFilters as Filters,
@@ -69,7 +69,7 @@ function writeFiltersToUrl(filters: Filters): string {
 
 export default function AdminTicketsPage() {
   const pathname = usePathname();
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();
@@ -153,10 +153,10 @@ export default function AdminTicketsPage() {
     [lang],
   );
 
-  const cursorRef = useMemo(() => ({ current: cursor as string | null }), []);
+  const cursorRef = useRef<string | null>(null);
   useEffect(() => {
     cursorRef.current = cursor;
-  }, [cursor, cursorRef]);
+  }, [cursor]);
 
   // Refetch when filters change.
   useEffect(() => {

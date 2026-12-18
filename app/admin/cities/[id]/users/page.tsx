@@ -117,7 +117,7 @@ export default function AdminCityUsersPage() {
   const params = useParams<{ id: string }>();
   const pathname = usePathname();
   const cityId = params?.id ?? '';
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();
@@ -125,7 +125,10 @@ export default function AdminCityUsersPage() {
   const [tab, setTab] = useState<Tab>('all');
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // The success notice is reserved: the setter clears a pending notice
+  // on every write, but no notice is ever rendered yet (the copy key
+  // does not exist). The value is deliberately discarded.
+  const [_notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // ADR-007: the challenge is a one-shot nonce, so every gated write
   // needs its own ceremony. The hook holds the retry bookkeeping.

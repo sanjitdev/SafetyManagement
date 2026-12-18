@@ -42,7 +42,7 @@ import {
   useState,
 } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { t, type Language } from '@/lib/i18n/keys';
 import { formatTicketId } from '@/lib/format/ticket-id';
 import { formatTimestampShort as formatTimestamp } from '@/lib/format/datetime';
@@ -197,10 +197,9 @@ interface ReassignCategoryOption {
 }
 
 export default function DispatcherTicketDetailPage() {
-  const router = useRouter();
   const params = useParams<{ id: string }>();
   const id = params?.id ?? '';
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);

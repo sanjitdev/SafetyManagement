@@ -195,9 +195,17 @@ export async function assignCrew(
   // assignment also fails its own compare-and-swap rather than
   // overwriting the new assignee.
   const expectedVersion = ticket.version ?? 0;
+  const nowIso = new Date().toISOString();
   const count = await db.ticket.updateWhere({
     where: { id: ticket.id, version: expectedVersion },
-    data: { assignedCrewId: next, version: expectedVersion + 1 },
+    data: {
+      assignedCrewId: next,
+      assignedAt: next !== null ? nowIso : null,
+      ...(next !== null && !ticket.firstResponseAt
+        ? { firstResponseAt: nowIso }
+        : {}),
+      version: expectedVersion + 1,
+    },
   });
   if (count === 0) {
     // Another writer moved the ticket between our read and our write.

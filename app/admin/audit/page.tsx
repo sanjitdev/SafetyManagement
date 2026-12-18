@@ -14,13 +14,13 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AdminAuditFilters } from '@/components/AdminAuditFilters';
 import { useLanguage } from '@/components/useLanguage';
 import { AdminAuditTable } from '@/components/AdminAuditTable';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import type {
   AuditEntryView,
   AuditQueryFilters,
@@ -60,7 +60,7 @@ function writeFiltersToUrl(filters: AuditQueryFilters): string {
 
 export default function AdminAuditPage() {
   const pathname = usePathname();
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<AuditQueryFilters>({});
   const [cursor, setCursor] = useState<string | null>(null);
@@ -163,10 +163,10 @@ export default function AdminAuditPage() {
   }, [filters, signedIn, fetchPage]);
 
   // Keep a ref to the current cursor for the polling closure.
-  const cursorRef = useMemo(() => ({ current: cursor as string | null }), []);
+  const cursorRef = useRef<string | null>(null);
   useEffect(() => {
     cursorRef.current = cursor;
-  }, [cursor, cursorRef]);
+  }, [cursor]);
 
   const onApply = useCallback(
     (next: AuditQueryFilters) => {

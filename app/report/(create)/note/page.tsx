@@ -27,7 +27,7 @@ import { ReportStepPrimary } from '@/components/ui/ReportStepPrimary';
 import { ReportStepBack } from '@/components/ui/ReportStepBack';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/report-draft';
 import { photoErrorKeyForCode } from '@/lib/photo/error-code';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { ICONS } from '@/lib/ui/icon-map';
 import { useLanguage } from '@/components/useLanguage';
 import { ReportFlowSkeleton } from '@/components/ui/Skeleton';

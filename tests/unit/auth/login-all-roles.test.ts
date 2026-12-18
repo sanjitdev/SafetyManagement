@@ -56,13 +56,18 @@ vi.mock('next/headers', () => ({
 }));
 
 /**
- * `rateLimit` is a per-IP, per-second limiter. The login route calls
- * it, so a suite that fires several logins in quick succession would
- * trip the limiter and get 429s instead of the real assertions. Stub
- * it to always allow — the limiter has its own tests.
+ * `chargeFailure` is the failed-attempt throttle the login route calls.
+ * It is keyed on the ACCOUNT, not the IP, and it is charged only on a
+ * failed authentication — a correct login is never rate-limited.
+ *
+ * This suite fires several logins in quick succession (including
+ * deliberate wrong-password cases), so the throttle would otherwise
+ * turn some of them into 429s and mask the real assertions. Stub it
+ * to always allow — the limiter has its own tests in
+ * `tests/unit/auth/login-rate-limit.test.ts`.
  */
 vi.mock('@/lib/platform/rate-limit', () => ({
-  rateLimit: () => ({ allowed: true, retryAfterMs: 0 }),
+  chargeFailure: () => ({ allowed: true, retryAfterMs: 0 }),
 }));
 
 const { POST } = await import('@/app/api/v1/auth/login/route');

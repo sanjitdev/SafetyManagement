@@ -12,14 +12,28 @@
 import { prisma as prismaClient } from './db';
 import { getSession as realGetSession } from './auth/session';
 import { devGetSession } from './dev-session';
-import { devDb, isDevStore, getTicketWithTrail as devGetTicketWithTrail, type DevTicketWithTrail } from './dev-store';
+import { devDb, isDevStore, getTicketWithTrail as devGetTicketWithTrail, getTicketsWithTrails as devGetTicketsWithTrails, type DevTicketWithTrail } from './dev-store';
 import type { Role, TicketStatus } from '@prisma/client';
 
 // Re-export the dev Db as a tagged type so callers can use it via the same
 // names. The Prisma client surface is much richer; we only expose the
 // minimum dev-store queries through this module.
 
-export const useDevStore = (): boolean => isDevStore();
+/**
+ * Whether the in-memory dev store is the active backend.
+ *
+ * ⚠️ The name is deliberately NOT `useDevStore`. It is not a React
+ * hook — it is a plain read of an environment variable — and the
+ * `use` prefix makes ESLint's `react-hooks/rules-of-hooks` treat it
+ * as one. That rule fires on a call from an async route handler,
+ * because an async function is not a component or a hook, and the
+ * call looks like a conditional hook call.
+ *
+ * The rule is deliberately kept at `error` in `eslint.config.mjs`
+ * (it catches genuine runtime bugs), so the FIX belongs here: a
+ * non-hook should not be named like a hook.
+ */
+export const isDevStoreMode = (): boolean => isDevStore();
 
 /**
  * Parse the `User.webAuthnChallenge` column back into its payload
@@ -211,12 +225,14 @@ export const db = {
         : prismaClient.department.count({ where: args.where }),
   },
   category: {
-    findMany: async (args: { where: { cityId: string } }) =>
+    findMany: async (args: {
+      where: { cityId?: string; id?: { in: string[] } };
+    }) =>
       isDevStore()
         ? devDb.category.findMany(args)
-        : (await prismaClient.category.findMany(args)) as Awaited<
-            ReturnType<typeof devDb.category.findMany>
-          >,
+        : (await prismaClient.category.findMany({
+            where: args.where as never,
+          })) as Awaited<ReturnType<typeof devDb.category.findMany>>,
     findUnique: async (args: { where: { id: string } }) =>
       isDevStore()
         ? devDb.category.findUnique(args)
@@ -303,6 +319,56 @@ export const db = {
       })) as unknown) as Awaited<
         ReturnType<typeof devDb.slaPolicy.findUnique>
       >;
+    },
+  },
+  /**
+   * The crew teams (WO-003).
+   *
+   * The `Crew` model is a PRODUCTION table, and until the dev store
+   * grew its own `crews` collection the dev path could not reach
+   * it at all — `lib/admin/users-db.ts` → `listCityCrews` had to
+   * short-circuit to `[]` under `isDevStore()`, which pushed
+   * `lib/admin/users.ts` → `resolveCrews` onto its SYNTHESIS branch
+   * (crews invented from each member's (ward, department) pair).
+   *
+   * Now that the dev store seeds the same three teams the Prisma
+   * seed writes, both backends take the SAME branch and the admin
+   * console renders the same crew names in dev and in production.
+   */
+  crew: {
+    findMany: async (args?: {
+      where?: { cityId?: string; departmentId?: string | null };
+    }) =>
+      isDevStore()
+        ? devDb.crew.findMany(args)
+        : ((await prismaClient.crew.findMany({
+            where: args?.where as never,
+          })) as unknown) as Awaited<
+            ReturnType<typeof devDb.crew.findMany>
+          >,
+    /**
+     * Find one crew by id, or by the `(cityId, name)` compound
+     * unique the Prisma model declares (`@@unique([cityId, name])`).
+     */
+    findUnique: async (args: {
+      where: { id?: string; cityId?: string; name?: string };
+    }) => {
+      if (isDevStore()) return devDb.crew.findUnique(args);
+      if (args.where.id !== undefined) {
+        return ((await prismaClient.crew.findUnique({
+          where: { id: args.where.id },
+        })) as unknown) as Awaited<
+          ReturnType<typeof devDb.crew.findUnique>
+        >;
+      }
+      return ((await prismaClient.crew.findUnique({
+        where: {
+          cityId_name: {
+            cityId: args.where.cityId!,
+            name: args.where.name!,
+          },
+        },
+      })) as unknown) as Awaited<ReturnType<typeof devDb.crew.findUnique>>;
     },
   },
   user: {
@@ -418,6 +484,18 @@ export const db = {
       }>;
       orderBy?: { createdAt: 'asc' | 'desc' };
       take?: number;
+      /**
+       * Offset pagination — the number of matching rows to skip
+       * before the first returned row. Mirrors Prisma's `findMany`
+       * (`skip` + `take` = SQL `OFFSET` + `LIMIT`).
+       *
+       * Added alongside the dev store's implementation (2026-11-21,
+       * BUG-5 in finalize.md §6). The dev store used to ADVERTISE
+       * `skip` in its argument allowlist while silently ignoring it;
+       * now both backends honour it, so a caller can page without
+       * knowing which one is in play.
+       */
+      skip?: number;
     }) =>
       isDevStore()
         ? devDb.ticket.findMany(args as never)
@@ -520,6 +598,93 @@ export const db = {
         data: { version: { increment: 1 } },
       });
     },
+    /**
+     * Batch-load tickets with trails, photos, and denormalised joins in
+     * one query (`WHERE id IN (...)`), preserving the requested `ids` order.
+     */
+    findManyWithTrails: async (ids: string[]): Promise<DevTicketWithTrail[]> => {
+      if (ids.length === 0) return [];
+      if (isDevStore()) return devGetTicketsWithTrails(ids);
+      const rows = await prismaClient.ticket.findMany({
+        where: { id: { in: ids } },
+        include: {
+          trail: {
+            orderBy: { timestamp: 'asc' },
+            include: { actor: { select: { name: true } } },
+          },
+          category: { select: { departmentId: true, slug: true, name: true, nameBn: true } },
+          ward: { select: { name: true, nameBn: true } },
+          city: { select: { name: true, nameBn: true } },
+          reporter: { select: { name: true } },
+          assignedCrew: { select: { name: true } },
+          photos: { orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }] },
+        },
+      });
+      const byId = new Map<string, DevTicketWithTrail>();
+      for (const t of rows) {
+        byId.set(t.id, {
+          id: t.id,
+          cityId: t.cityId,
+          wardId: t.wardId,
+          categoryId: t.categoryId,
+          reporterId: t.reporterId,
+          assignedCrewId: t.assignedCrewId,
+          status: t.status,
+          locationLng: t.locationLng,
+          locationLat: t.locationLat,
+          locationLabel: t.locationLabel,
+          locationLabelBn: t.locationLabelBn,
+          note: t.note,
+          photos: t.photos.map((p) => ({
+            id: p.id,
+            ticketId: p.ticketId,
+            url: p.url,
+            uploadedByRole: p.uploadedByRole,
+            uploadedAt: p.uploadedAt.toISOString(),
+          })),
+          internalNote: t.internalNote,
+          duplicateOfId: t.duplicateOfId,
+          closeReason: t.closeReason,
+          feedback: t.feedback ?? null,
+          dedupKey: t.dedupKey ?? null,
+          version: t.version,
+          priority: t.priority,
+          prioritySetAt: t.prioritySetAt ? t.prioritySetAt.toISOString() : null,
+          createdAt: t.createdAt.toISOString(),
+          updatedAt: t.updatedAt.toISOString(),
+          resolvedAt: t.resolvedAt ? t.resolvedAt.toISOString() : null,
+          routedAt: t.routedAt ? t.routedAt.toISOString() : null,
+          firstResponseAt: t.firstResponseAt ? t.firstResponseAt.toISOString() : null,
+          assignedAt: t.assignedAt ? t.assignedAt.toISOString() : null,
+          startedAt: t.startedAt ? t.startedAt.toISOString() : null,
+          trail: t.trail.map((e) => ({
+            id: e.id,
+            ticketId: e.ticketId,
+            toStatus: e.toStatus,
+            actorId: e.actorId,
+            actorName: e.actor?.name ?? null,
+            note: e.note,
+            timestamp: e.timestamp.toISOString(),
+          })),
+          departmentId: t.category?.departmentId ?? null,
+          wardName: t.ward?.name ?? null,
+          wardNameBn: t.ward?.nameBn ?? null,
+          cityName: t.city?.name ?? null,
+          cityNameBn: t.city?.nameBn ?? null,
+          reporterName: t.reporter?.name ?? null,
+          assignedCrewName: t.assignedCrew?.name ?? null,
+          categorySlug: t.category?.slug ?? null,
+          categoryName: t.category?.name ?? null,
+          categoryNameBn: t.category?.nameBn ?? null,
+        });
+      }
+      const ordered: DevTicketWithTrail[] = [];
+      for (const id of ids) {
+        const hit = byId.get(id);
+        if (hit) ordered.push(hit);
+      }
+      return ordered;
+    },
   },
   trail: {
     create: (args: {
@@ -573,7 +738,7 @@ export const db = {
       // then delete it.
       const rows = await prismaClient.ticketPhoto.findMany({
         where: { ticketId: args.ticketId, uploadedByRole: 'citizen' },
-        orderBy: { uploadedAt: 'asc' },
+        orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       });
       const target = rows[args.idx];
@@ -1100,7 +1265,7 @@ export async function getTicketWithTrail(
       // uploadedAt ASC (the canonical ordering the citizen detail
       // page renders). The dev store mirrors this shape via
       // `getTicketWithTrail` so the two paths are interchangeable.
-      photos: { orderBy: { uploadedAt: 'asc' } },
+      photos: { orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }] },
     },
   });
   if (!t) return null;
@@ -1176,6 +1341,10 @@ export async function getTicketWithTrail(
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
     resolvedAt: t.resolvedAt ? t.resolvedAt.toISOString() : null,
+    routedAt: t.routedAt ? t.routedAt.toISOString() : null,
+    firstResponseAt: t.firstResponseAt ? t.firstResponseAt.toISOString() : null,
+    assignedAt: t.assignedAt ? t.assignedAt.toISOString() : null,
+    startedAt: t.startedAt ? t.startedAt.toISOString() : null,
     trail: t.trail.map((e) => ({
       id: e.id,
       ticketId: e.ticketId,

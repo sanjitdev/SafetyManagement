@@ -40,8 +40,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
-import { requireRole, requireSameCity, ApiError } from '@/lib/auth/guards';
+import { db, getActiveSession } from '@/lib/db-switch';
+import {
+  requireRole,
+  requireSameCity,
+  isWithinScope,
+  ApiError,
+} from '@/lib/auth/guards';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import { buildActorRoleMap } from '@/lib/identity/actor-role-map';
 import {
@@ -49,7 +54,9 @@ import {
   slaStateFor,
   slaStateForResolved,
 } from '@/lib/dispatcher/sla-resolve';
-import { sortByTriagePriority } from '@/lib/dispatcher/priority';
+import { priorityRank, sortByTriagePriority } from '@/lib/dispatcher/priority';
+import { decodeCursorPayload, encodeCursorPayload } from '@/lib/platform/cursor';
+import { nowMs } from '@/lib/format/clock';
 
 const QuerySchema = z.object({
   /**
@@ -101,6 +108,7 @@ const QuerySchema = z.object({
   priority: z
     .enum(['low', 'normal', 'high', 'urgent', 'untriaged'])
     .optional(),
+  cursor: z.string().min(1).optional(),
   // The dispatcher's `?cityId=` is NOT honoured; the session's
   // cityId is the only city the API reads. We accept the query
   // parameter so a typo returns a 400 instead of silently being
@@ -132,6 +140,7 @@ export async function GET(req: NextRequest) {
     limit: req.nextUrl.searchParams.get('limit') ?? undefined,
     ward: req.nextUrl.searchParams.get('ward') ?? undefined,
     priority: req.nextUrl.searchParams.get('priority') ?? undefined,
+    cursor: req.nextUrl.searchParams.get('cursor') ?? undefined,
     cityId: req.nextUrl.searchParams.get('cityId') ?? undefined,
   });
   if (!parsed.success) {
@@ -140,7 +149,7 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  const { status, limit, ward: requestedWard, priority: requestedPriority } = parsed.data;
+  const { status, limit, ward: requestedWard, priority: requestedPriority, cursor } = parsed.data;
 
   // Status filter: by default both 'submitted' and 'routed'.
   const wantedStatuses = status ? [status] : ['submitted', 'routed'];
@@ -177,51 +186,20 @@ export async function GET(req: NextRequest) {
   const categoryIds = [
     ...new Set(candidates.map((t) => t.categoryId)),
   ];
-  for (const categoryId of categoryIds) {
-    const category = await db.category.findUnique({ where: { id: categoryId } });
-    categoryDepartment.set(categoryId, category?.departmentId ?? null);
+  if (categoryIds.length > 0) {
+    const categories = await db.category.findMany({
+      where: { id: { in: categoryIds } },
+    });
+    for (const category of categories) {
+      categoryDepartment.set(category.id, category.departmentId ?? null);
+    }
   }
 
   const filtered = candidates.filter((t) => {
     // DISP-006: drop tickets with a pending dedup-decline
     // flag — the dispatcher must resolve the flag first.
     if (flaggedTicketIds.has(t.id)) return false;
-    // ── The ward filter (Wave 4) ──────────────────────────────
-    //
-    // BOTH conditions must hold. The requested ward narrows the
-    // result, and the session's ward is the outer limit of what
-    // this dispatcher may see — applied unconditionally.
-    //
-    // Because the session check is an equality test rather than a
-    // narrowing one, a ward-bound dispatcher can never widen their
-    // view by asking for a different ward. Asking for a ward they
-    // do not hold yields an EMPTY queue rather than their own
-    // queue: the request and the session are two conditions that
-    // must both be satisfied, and a ticket can only be in one
-    // ward.
-    //
-    // The empty result is the deliberate choice. Returning the
-    // dispatcher's own ward would be friendlier, but it would
-    // also mean the endpoint answers a question the caller did
-    // not ask — the caller asked for ward_15 and got ward_14. An
-    // empty queue is honest, and the rail never offers a ward the
-    // dispatcher cannot reach in the first place.
     if (requestedWard && t.wardId !== requestedWard) return false;
-    if (session!.wardId && t.wardId !== session!.wardId) return false;
-    // ── The priority filter ─────────────────────────────────────
-    //
-    // The `untriaged` option is NOT a band — it is the ABSENCE of
-    // a decision, and it matches on the TIMESTAMP rather than the
-    // band. A report carries the default `low` band before anyone
-    // has triaged it, so filtering `low` by band alone would sweep
-    // in the untriaged reports and the dispatcher could not tell
-    // them from the ones they set aside.
-    //
-    // A band that was never stamped (`prioritySetAt` is null) is
-    // ALSO untriaged, even if it carries a band. The write path
-    // always stamps a band and a timestamp together, so this can
-    // only happen on a row written before the feature existed — and
-    // such a row has genuinely never been triaged.
     if (requestedPriority) {
       const triaged = t.prioritySetAt !== null && t.prioritySetAt !== undefined;
       if (requestedPriority === 'untriaged') {
@@ -230,16 +208,8 @@ export async function GET(req: NextRequest) {
         return false;
       }
     }
-    // Department: a ticket's category determines its department.
-    // A category with no department (e.g. "Other") is not
-    // department-scoped, so it stays visible to every dispatcher.
-    if (session!.departmentId) {
-      const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
-      if (ticketDepartment && ticketDepartment !== session!.departmentId) {
-        return false;
-      }
-    }
-    return true;
+    const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
+    return isWithinScope(session!, t.wardId, ticketDepartment);
   });
 
   // ── The SLA read path (Wave 4 / bolt 009-005) ──────────────────
@@ -248,7 +218,13 @@ export async function GET(req: NextRequest) {
   // answers from memory. Resolving per ticket would be an N+1 on
   // the endpoint the dispatcher polls every 30 seconds.
   const slaPolicies = await loadSlaPoliciesByCategory(session!.cityId);
-  const slaNow = Date.now();
+  // The SLA countdown is a RENDERED age, so it reads the shared
+  // pinned clock — not the wall clock. The seed freezes the ticket's
+  // `routedAt` against the same pin, so the two agree by
+  // construction; a wall-clock read here would put the chip's
+  // remaining hours days out of step with the ticket's own age
+  // label, and the visual baseline could never hold.
+  const slaNow = nowMs();
 
   // ── The triage order ───────────────────────────────────────────
   //
@@ -268,54 +244,92 @@ export async function GET(req: NextRequest) {
   // `createdAt` and then re-rank them — so an `urgent` ticket that
   // happened to be the 51st oldest would never reach the top.
   const ordered = sortByTriagePriority(filtered);
+  const decodedCursor = decodeCursorPayload(cursor);
+  const validCursor =
+    decodedCursor &&
+    typeof decodedCursor.rank === 'number' &&
+    typeof decodedCursor.untriaged === 'boolean' &&
+    typeof decodedCursor.createdAtMs === 'number' &&
+    typeof decodedCursor.id === 'string'
+      ? (decodedCursor as {
+          rank: number;
+          untriaged: boolean;
+          createdAtMs: number;
+          id: string;
+        })
+      : null;
 
-  const tickets = await Promise.all(
-    ordered.slice(0, limit).map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      if (!withTrail) {
-        // Should not happen for tickets returned by findMany, but the
-        // type is nullable. Fall back to a minimal trail.
-        return serializeTicketForRole(
-          t as never,
-          [],
-          session!.role,
-          'bn',
-          {},
-        );
-      }
-      // Intent 008 / Bolt 008-002 — Story 002: enrich
-      // the trail with the actor's role so the client
-      // can render the display name.
-      const actorRoles = await buildActorRoleMap(
-        withTrail.trail.map((e) => e.actorId),
-      );
-      // The SLA clock starts at `routed` and the trail is the only
-      // record of that transition, so the trail is what the SLA
-      // resolver reads. A resolved ticket reports whether it met
-      // the target rather than a countdown against a deadline that
-      // no longer exists.
-      const sla = withTrail.resolvedAt
-        ? slaStateForResolved(
-            withTrail.categoryId,
-            withTrail.trail,
-            slaPolicies,
-            withTrail.resolvedAt,
-          )
-        : slaStateFor(
-            withTrail.categoryId,
-            withTrail.trail,
-            slaPolicies,
-            slaNow,
-          );
+  const afterCursor = validCursor
+    ? ordered.filter((t) => {
+        const rank = priorityRank(t.priority);
+        if (rank !== validCursor.rank) return rank < validCursor.rank;
+        const untriaged = !t.prioritySetAt;
+        if (untriaged !== validCursor.untriaged) return !untriaged;
+        const createdAtMs =
+          typeof t.createdAt === 'string'
+            ? Date.parse(t.createdAt)
+            : (t.createdAt as Date).getTime();
+        if (createdAtMs !== validCursor.createdAtMs) {
+          return createdAtMs > validCursor.createdAtMs;
+        }
+        return t.id > validCursor.id;
+      })
+    : ordered;
+
+  const paged = afterCursor.slice(0, limit);
+  const hasMore = afterCursor.length > limit;
+  const lastRow = paged[paged.length - 1];
+  const nextCursor =
+    hasMore && lastRow
+      ? encodeCursorPayload({
+          rank: priorityRank(lastRow.priority),
+          untriaged: !lastRow.prioritySetAt,
+          createdAtMs:
+            typeof lastRow.createdAt === 'string'
+              ? Date.parse(lastRow.createdAt)
+              : (lastRow.createdAt as Date).getTime(),
+          id: lastRow.id,
+        })
+      : null;
+
+  const withTrails = await db.ticket.findManyWithTrails(paged.map((t) => t.id));
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+  const allActorIds = withTrails.flatMap((wt) => wt.trail.map((e) => e.actorId));
+  const actorRoles =
+    allActorIds.length > 0 ? await buildActorRoleMap(allActorIds) : {};
+
+  const tickets = paged.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    if (!withTrail) {
       return serializeTicketForRole(
-        { ...withTrail, ...sla.resolved },
-        withTrail.trail,
+        t as never,
+        [],
         session!.role,
         'bn',
-        actorRoles,
+        {},
       );
-    }),
-  );
+    }
+    const sla = withTrail.resolvedAt
+      ? slaStateForResolved(
+          withTrail.categoryId,
+          withTrail.trail,
+          slaPolicies,
+          withTrail.resolvedAt,
+        )
+      : slaStateFor(
+          withTrail.categoryId,
+          withTrail.trail,
+          slaPolicies,
+          slaNow,
+        );
+    return serializeTicketForRole(
+      { ...withTrail, ...sla.resolved },
+      withTrail.trail,
+      session!.role,
+      'bn',
+      actorRoles,
+    );
+  });
 
   // DISP-006: surface the count of pending dedup-decline flags
   // in the dispatcher's scope so the "Possible duplicates (N)"
@@ -377,5 +391,6 @@ export async function GET(req: NextRequest) {
      * row that looks like a filter.
      */
     wardScoped: Boolean(session!.wardId),
+    nextCursor,
   });
 }

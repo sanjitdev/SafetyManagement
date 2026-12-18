@@ -39,7 +39,6 @@ import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import {
   buildPhotoKey,
   isAllowedBlobMime,
-  isBlobProviderActive,
   putObject,
 } from '@/lib/storage/blob';
 import { base64ToBytes } from '@/lib/crew/upload-photo';

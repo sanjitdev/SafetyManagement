@@ -44,7 +44,7 @@ import { t, type Language } from '@/lib/i18n/keys';
 import { formatTicketId } from '@/lib/format/ticket-id';
 import { formatTimestampShort as formatTimestamp } from '@/lib/format/datetime';
 import { formatDuration } from '@/lib/format/duration';
-import { categoryLabel, categoryLabelBySlug } from '@/lib/identity/display-name';
+import { categoryLabelBySlug } from '@/lib/identity/display-name';
 import { MetricStrip, type MetricTone, type MetricTrend } from '@/components/ui/MetricStrip';
 import { TrendLine, CategoryBar, StatusDonut } from '@/components/ui/charts';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
@@ -55,14 +55,6 @@ import { useLanguage } from '@/components/useLanguage';
 import { SkeletonBlock, SkeletonStatus } from '@/components/ui/Skeleton';
 import { useSession } from '@/components/SessionProvider';
 
-
-type TicketStatus =
-  | 'submitted'
-  | 'routed'
-  | 'in_progress'
-  | 'resolved'
-  | 'closed'
-  | 'cancelled';
 
 type RangePreset = 'today' | 'last7' | 'last30' | 'custom';
 
@@ -135,7 +127,7 @@ interface PerfSnapshot {
 }
 
 export default function DispatcherPerformancePage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated } = useSession();

@@ -151,16 +151,6 @@ async function devReset(request: APIRequestContext): Promise<void> {
   await devFetch(request, '/api/dev/reset');
 }
 
-/** Mint a persona session via the dev-only endpoint and let the cookie
- * propagate to the browser context that will use the same `request`
- * fixture. */
-async function devLogin(
-  request: APIRequestContext,
-  role: 'citizen' | 'dispatcher' | 'crew' | 'admin' = 'citizen',
-): Promise<void> {
-  await devFetch(request, `/api/dev/login?role=${role}`);
-}
-
 async function capture(
   page: Page,
   stepName: string,

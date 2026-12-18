@@ -20,6 +20,8 @@
  */
 
 import type { OtpProvider, OtpResult } from './types';
+import { errorFields, logger } from '@/lib/platform/logger';
+import { getRequestId } from '@/lib/platform/request-context';
 
 const MAX_ATTEMPTS = 3;
 const BACKOFF_MS = [100, 200, 400] as const;
@@ -100,8 +102,12 @@ export class TwilioProvider implements OtpProvider {
     // All attempts exhausted. The audit row carries the
     // structured OtpError code; the raw exception is logged
     // for ops follow-up.
-    void lastErr;
-    console.error('[otp:twilio] exhausted retries', { phone });
+    logger.error('otp.twilio_retries_exhausted', {
+      requestId: await getRequestId(),
+      phone,
+      attempts: MAX_ATTEMPTS,
+      ...errorFields(lastErr),
+    });
     return { delivered: false, error: 'twilio_api_error' };
   }
 

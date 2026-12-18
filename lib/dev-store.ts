@@ -208,6 +208,70 @@ export interface DevSlaPolicy {
   updatedAt: string; // ISO
 }
 
+/**
+ * A field crew team — mirrors the Prisma `Crew` model
+ * (`prisma/schema.prisma`, lines 120-136).
+ *
+ * ── WHY THE DEV STORE CARRIES THIS ENTITY ─────────────────────────
+ *
+ * Until this row existed the dev store had NO `crews` collection at
+ * all, so every "crew" surface in dev mode was running against a
+ * fiction:
+ *
+ *   - `lib/admin/users-db.ts` → `listCityCrews` short-circuited to
+ *     `[]` under `isDevStore()`, so `lib/admin/users.ts` →
+ *     `resolveCrews` always took the SYNTHESIS branch and built
+ *     "crews" out of each member's (ward, department) pair. The
+ *     admin console therefore never exercised the production path.
+ *   - `User.crewId` had no meaning, because there was no `Crew` row
+ *     to point at.
+ *   - The dispatcher's crew-assignment E2E specs validated a data
+ *     model production does not have. A "passing" crew-assignment
+ *     test proved very little.
+ *
+ * This is the standing team rule: **the dev store must mirror every
+ * fix.** The real model has a `Crew` table; the dev store now has
+ * the same three teams, with the same ids the seeded crew members
+ * point at.
+ *
+ * The field set is a 1:1 mirror of the Prisma model:
+ *
+ *   id           String   @id @default(cuid())
+ *   cityId       String
+ *   name         String   // primary display name
+ *   nameBn       String?
+ *   departmentId String?  // optional department scope
+ *   createdAt    DateTime @default(now())
+ *   updatedAt    DateTime @updatedAt
+ *
+ * with the two relations resolved by id:
+ *
+ *   city       City        @relation(fields: [cityId], references: [id], onDelete: Cascade)
+ *   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+ *   users      User[]
+ *
+ * NOTE ON `departmentId`: the Prisma column is the `Department` row
+ * id, NOT the slug. The seed resolves the slug → id through
+ * `departmentMap`; this store does the same by seeding the same
+ * `dept_*` ids the categories above use.
+ */
+export interface DevCrew {
+  id: string;
+  cityId: string;
+  /** Primary display name. Unique per city (`@@unique([cityId, name])`). */
+  name: string;
+  /** Bangla display name. */
+  nameBn: string | null;
+  /**
+   * The optional department scope. `null` for a crew that spans
+   * departments — the Prisma column is nullable and the seed only
+   * sets it when the team has a single owning department.
+   */
+  departmentId: string | null;
+  createdAt: string; // ISO
+  updatedAt: string; // ISO
+}
+
 export interface DevUser {
   id: string;
   cityId: string;
@@ -220,6 +284,33 @@ export interface DevUser {
   passwordHash: string | null;
   wardId: string | null;
   departmentId: string | null;
+  /**
+   * WO-003 — the crew TEAM this field member belongs to.
+   *
+   * Mirrors the Prisma `User.crewId String?` column. Null for
+   * citizens, dispatchers and admins, and for crew members not yet
+   * grouped into a team.
+   *
+   * This field was added together with the `Crew` collection
+   * (see `DevCrew` above). Without a `Crew` row to point at, the
+   * column had nowhere to go and the admin console had to
+   * SYNTHESISE crews from the (ward, department) pair — a fallback
+   * that production never takes.
+   *
+   * Optional in the type (rather than a required `string | null`) so
+   * the many hand-built `DevUser` fixtures keep compiling; every read
+   * treats a missing value exactly like `null`, which is what the
+   * database default does too.
+   */
+  crewId?: string | null;
+  /** Account lifecycle: 'active' | 'invited' | 'disabled'. Mirrors `User.status`. */
+  status?: 'active' | 'invited' | 'disabled';
+  /** ISO timestamp of last login. Mirrors `User.lastLoginAt`. */
+  lastLoginAt?: string | null;
+  /** ISO timestamp when disabled. Mirrors `User.disabledAt`. */
+  disabledAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   languageOverride: 'bn' | 'en' | null;
   /** Bolt 005-001 — WebAuthn-mandatory-for-admin-writes. */
   webAuthnCredentials: DevWebAuthnCredential[] | null;
@@ -308,6 +399,10 @@ export interface DevTicket {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+  routedAt?: string | null;
+  firstResponseAt?: string | null;
+  assignedAt?: string | null;
+  startedAt?: string | null;
   /**
    * Optimistic-lock counter (2026-11-08). Mirrors the Prisma
    * `Ticket.version Int @default(0)` column.
@@ -426,6 +521,15 @@ export interface DevWebAuthnChallengePayload {
  * Server-side challenge ledger row (mirrors the `WebAuthnChallenge`
  * Prisma table in production). Bolt 005-001.
  */
+export interface DevPushSubscription {
+  id: string;
+  userId: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: string;
+}
+
 export interface DevWebAuthnChallenge {
   id: string;
   userId: string;
@@ -445,6 +549,15 @@ interface Store {
    * this entity.
    */
   slaPolicies: Map<string, DevSlaPolicy>;
+  /**
+   * WO-003 — the crew teams. Keyed by crew id.
+   *
+   * Before this collection existed the dev store had no way to
+   * represent a `Crew`, so `listCityCrews` returned `[]` and every
+   * crew surface in dev mode ran the SYNTHESIS fallback that
+   * production never takes. See `DevCrew` for the full story.
+   */
+  crews: Map<string, DevCrew>;
   users: Map<string, DevUser>;
   tickets: Map<string, DevTicket>;
   trail: DevTrailEntry[];
@@ -454,6 +567,8 @@ interface Store {
   dedupFlags: Map<string, DevDedupFlag>;
   /** Bolt 005-001 — server-side WebAuthn challenge ledger. */
   webAuthnChallenges: Map<string, DevWebAuthnChallenge>;
+  /** Web Push subscriptions keyed by endpoint URL so resetStore() clears them. */
+  pushSubscriptions: Map<string, DevPushSubscription>;
   /**
    * Bolt 007-001 — photos attached to tickets. Keyed by ticketId;
    * values are the per-ticket photo rows ordered by `uploadedAt`
@@ -682,6 +797,93 @@ function seed(): Store {
     narrowCategoryPhotoCap: null,
   });
 
+  // ── The crew teams (WO-003) ─────────────────────────────────────
+  //
+  // The three rows below are copied VERBATIM from
+  // `prisma/seed.ts` → `DHAKA_CREWS`, in the same order, with the
+  // same names, the same Bangla names and the same owning
+  // department. Both backends must expose the same teams, because
+  // `lib/admin/users.ts` → `resolveCrews` switches between two
+  // completely different derivations depending on whether a `Crew`
+  // row exists:
+  //
+  //   - with `Crew` rows  → the team's NAME comes from the row and
+  //     its MEMBERS come from `User.crewId`;
+  //   - without them      → the team's name is SYNTHESISED from the
+  //     (ward, department) pair of each member.
+  //
+  // Those two derivations render different text on the admin
+  // console, so a dev-mode screenshot of the crew list could never
+  // match a production one. Seeding the rows makes the dev store
+  // exercise the production path.
+  //
+  // The crew id follows the Prisma cuid shape closely enough to be
+  // readable (`crew_<slug>`), because the id appears in API
+  // responses and in the `User.crewId` column.
+  //
+  // The `departmentId` is resolved to the SAME `dept_*` row the
+  // categories above use — the seed resolves the slug → id through
+  // `departmentMap`, and so does this store. The three teams map
+  // one-to-one onto the three seeded departments:
+  //
+  //   Mirpur Streetlight Team → streetlight-maintenance
+  //   Mirpur Roads Team       → roads-drainage
+  //   Mirpur Waste Team       → waste-management
+  //
+  // The waste team is not optional. The city has three departments
+  // and three crew members; without a waste team the admin console
+  // would show no team able to work a "Garbage not collected"
+  // report, and `assign-crew` refuses a crew member whose
+  // department differs from the ticket's.
+  //
+  // The timestamps come from `nowMs()` — the PINNED clock
+  // (`lib/format/clock.ts`) — never `Date.now()`, so the seeded
+  // rows are byte-identical on every run and the visual baselines
+  // that embed them stay stable.
+  const crews = new Map<string, DevCrew>();
+  const CREW_TEAMS: Array<{
+    id: string;
+    name: string;
+    nameBn: string;
+    departmentId: string | null;
+  }> = [
+    {
+      id: 'crew_mirpur_streetlight',
+      name: 'Mirpur Streetlight Team',
+      nameBn: 'মিরপুর স্ট্রীটলাইট টিম',
+      departmentId: deptIds.streetlight,
+    },
+    {
+      id: 'crew_mirpur_roads',
+      name: 'Mirpur Roads Team',
+      nameBn: 'মিরপুর রোডস টিম',
+      departmentId: deptIds.roads,
+    },
+    {
+      id: 'crew_mirpur_waste',
+      name: 'Mirpur Waste Team',
+      nameBn: 'মিরপুর বর্জ্য ব্যবস্থাপনা টিম',
+      departmentId: deptIds.waste,
+    },
+  ];
+  // The seed clock, shared with the rest of the store's rows. Read
+  // ONCE so every crew row carries the SAME instant — the Prisma
+  // seed's `upsert` inside one transaction writes them within the
+  // same millisecond anyway.
+  const crewSeedClock = nowMs();
+  for (const team of CREW_TEAMS) {
+    crews.set(team.id, {
+      id: team.id,
+      cityId,
+      name: team.name,
+      nameBn: team.nameBn,
+      departmentId: team.departmentId,
+      createdAt: new Date(crewSeedClock).toISOString(),
+      updatedAt: new Date(crewSeedClock).toISOString(),
+    });
+  }
+
+  const userSeedIso = new Date(crewSeedClock).toISOString();
   const users = new Map<string, DevUser>();
   users.set(citizenId, {
     id: citizenId,
@@ -690,10 +892,16 @@ function seed(): Store {
     phone: '+8801711000000',
     nid: '1234567890',
     name: 'Rahim',
+    nameBn: 'রহিম',
     email: null,
     passwordHash: DEMO_PASSWORD_HASH,
     wardId,
     departmentId: null,
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     webAuthnCredentials: null,
     webAuthnChallenge: null,
@@ -710,10 +918,16 @@ function seed(): Store {
     phone: '+8801711000001',
     nid: '2234567890',
     name: 'Habib',
+    nameBn: 'হাবিব',
     email: null,
     passwordHash: DEMO_PASSWORD_HASH,
     wardId,
     departmentId: deptIds.streetlight,
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     webAuthnCredentials: null,
     webAuthnChallenge: null,
@@ -726,10 +940,20 @@ function seed(): Store {
     phone: '+8801711000002',
     nid: '3234567890',
     name: 'Rashid',
+    nameBn: 'রশিদ',
     email: null,
     passwordHash: DEMO_PASSWORD_HASH,
     wardId,
     departmentId: deptIds.streetlight,
+    // WO-003 — Rashid is the streetlight team's member. The id
+    // resolves to a REAL row in the `crews` collection seeded
+    // above; the Prisma seed resolves it through `crewMap`.
+    crewId: 'crew_mirpur_streetlight',
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     webAuthnCredentials: null,
     webAuthnChallenge: null,
@@ -757,10 +981,18 @@ function seed(): Store {
     phone: '+8801711000004',
     nid: '5234567890',
     name: 'Karim',
+    nameBn: 'করিম',
     email: null,
     passwordHash: DEMO_PASSWORD_HASH,
     wardId,
     departmentId: deptIds.roads,
+    // WO-003 — Karim is the roads & drainage team's member.
+    crewId: 'crew_mirpur_roads',
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     webAuthnCredentials: null,
     webAuthnChallenge: null,
@@ -790,10 +1022,20 @@ function seed(): Store {
     phone: '+8801711000005',
     nid: '6234567890',
     name: 'Jamal',
+    nameBn: 'জামাল',
     email: null,
     passwordHash: DEMO_PASSWORD_HASH,
     wardId: 'ward_other',
     departmentId: deptIds.waste,
+    // WO-003 — Jamal is the waste team's member. He stays in
+    // ward 20 (here `ward_other`), which is what keeps the
+    // cross-ward reject path testable.
+    crewId: 'crew_mirpur_waste',
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     webAuthnCredentials: null,
     webAuthnChallenge: null,
@@ -806,6 +1048,7 @@ function seed(): Store {
     phone: '+8801711000003',
     nid: '4234567890',
     name: 'Anwar',
+    nameBn: 'আনোয়ার',
     // Bolt 005-001: the admin's email is the identifier the
     // /api/auth/webauthn/login route uses to look up the
     // admin before issuing a challenge. The design log
@@ -816,6 +1059,11 @@ function seed(): Store {
     passwordHash: DEMO_PASSWORD_HASH,
     wardId: null,
     departmentId: null,
+    status: 'active',
+    lastLoginAt: null,
+    disabledAt: null,
+    createdAt: userSeedIso,
+    updatedAt: userSeedIso,
     languageOverride: null,
     // Bolt 005-001: the dev admin starts with no registered
     // WebAuthn credential. The first time the dev admin hits a
@@ -1361,6 +1609,14 @@ function seed(): Store {
         });
       }
     }
+    const ticketTrail = trail.filter((e) => e.ticketId === t.id);
+    const routedEntry = ticketTrail.find((e) => e.toStatus === 'routed');
+    const startedEntry = ticketTrail.find((e) => e.toStatus === 'in_progress');
+    const firstTouch = ticketTrail.find((e) => e.toStatus !== 'submitted');
+    t.routedAt = routedEntry?.timestamp ?? null;
+    t.startedAt = startedEntry?.timestamp ?? null;
+    t.firstResponseAt = firstTouch?.timestamp ?? t.prioritySetAt ?? null;
+    t.assignedAt = t.assignedCrewId ? (t.routedAt ?? t.updatedAt) : null;
   }
 
   return {
@@ -1374,8 +1630,9 @@ function seed(): Store {
     /**
      * Bolt 005-004 — audit dashboard seed. Five deterministic rows
      * so the visual baseline captures a non-empty table.
-     * Timestamps are relative to `Date.now()` so the row order
-     * is stable across test runs.
+     * Timestamps are relative to the PINNED clock (`nowMs()`), so
+     * the row order — and the rendered absolute timestamps — are
+     * stable across test runs.
      */
     audit: [
       {
@@ -1452,8 +1709,10 @@ function seed(): Store {
     otps: new Map(),
     dedupFlags: new Map(),
     webAuthnChallenges: new Map(),
+    pushSubscriptions: new Map(),
     ticketPhotos,
     slaPolicies,
+    crews,
   };
 }
 
@@ -1694,10 +1953,16 @@ export const devDb = {
     },
   },
   category: {
-    findMany(args: { where: { cityId: string } }): DevCategory[] {
-      const list = [...getStore().categories.values()].filter(
-        (c) => c.cityId === args.where.cityId,
-      );
+    findMany(args?: {
+      where?: { cityId?: string; id?: { in: string[] } };
+    }): DevCategory[] {
+      const idSet = args?.where?.id ? new Set(args.where.id.in) : null;
+      const cityId = args?.where?.cityId;
+      const list = [...getStore().categories.values()].filter((c) => {
+        if (cityId !== undefined && c.cityId !== cityId) return false;
+        if (idSet !== null && !idSet.has(c.id)) return false;
+        return true;
+      });
       list.sort((a, b) => a.name.localeCompare(b.name));
       return list;
     },
@@ -1802,6 +2067,139 @@ export const devDb = {
       return null;
     },
   },
+  /**
+   * The crew teams — mirrors the Prisma `crew` delegate.
+   *
+   * The surface is deliberately SMALL: only the three reads the
+   * product actually performs. A bigger surface would be a bigger
+   * place for the dev store and the database to disagree, and the
+   * whole point of this delegate is that they do not.
+   *
+   *   - `findMany`  → the admin console's crew list
+   *                  (`lib/admin/users-db.ts` → `listCityCrews`).
+   *   - `findUnique` → one crew by its id, and — because the
+   *                  Prisma model carries `@@unique([cityId, name])`
+   *                  — one crew by (cityId, name).
+   *   - `create` / `update` / `delete` → the provisioning writes.
+   *
+   * The `users` relation is NOT materialised as a column on the
+   * row. In the database it is a JOIN through `User.crewId`, and the
+   * dev store mirrors that exactly: the members of a crew are the
+   * users whose `crewId` points at it. Materialising a `memberIds`
+   * array would create a second source of truth that could drift
+   * from `User.crewId` the moment a member was regrouped.
+   */
+  crew: {
+    /**
+     * List crews, optionally filtered by city.
+     *
+     * The sort is by NAME ASC, matching `lib/admin/users.ts` →
+     * `resolveCrews`, which sorts the resolved crews by name. The
+     * Prisma path in `listCityCrews` does NOT sort, so the
+     * resolution layer's own sort is what makes the two agree.
+     */
+    findMany(args?: {
+      where?: { cityId?: string; departmentId?: string | null };
+    }): DevCrew[] {
+      const where = args?.where ?? {};
+      const list = [...getStore().crews.values()].filter((c) => {
+        if (where.cityId !== undefined && c.cityId !== where.cityId) return false;
+        if (where.departmentId !== undefined && c.departmentId !== where.departmentId) {
+          return false;
+        }
+        return true;
+      });
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      return list;
+    },
+    /**
+     * Find one crew by id, or by the `(cityId, name)` unique key.
+     *
+     * The Prisma `Crew` model carries BOTH a primary key (`id`) and
+     * a compound unique (`@@unique([cityId, name])`), and the seed's
+     * `upsert` uses the compound form. The dev store honours both,
+     * so a caller may use whichever key it has.
+     */
+    findUnique(args: {
+      where: { id?: string; cityId?: string; name?: string };
+    }): DevCrew | null {
+      const where = args.where;
+      if (where.id !== undefined) {
+        return getStore().crews.get(where.id) ?? null;
+      }
+      if (where.cityId !== undefined && where.name !== undefined) {
+        const match = [...getStore().crews.values()].find(
+          (c) => c.cityId === where.cityId && c.name === where.name,
+        );
+        return match ?? null;
+      }
+      return null;
+    },
+    /**
+     * The members of a crew — the dev-store equivalent of the
+     * `Crew.users` relation.
+     *
+     * Resolved through `User.crewId` (the real column), NOT through
+     * a materialised array on the crew row, so regrouping a member
+     * is immediately visible from both ends.
+     */
+    members(args: { where: { id: string } }): DevUser[] {
+      const crew = getStore().crews.get(args.where.id);
+      if (!crew) return [];
+      return [...getStore().users.values()].filter((u) => u.crewId === crew.id);
+    },
+    create(args: {
+      data: {
+        cityId: string;
+        name: string;
+        nameBn?: string | null;
+        departmentId?: string | null;
+      };
+    }): DevCrew {
+      // The id follows the same readable shape the seeded rows use.
+      const slug = args.data.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      const id = `crew_${args.data.cityId.replace(/^city_/, '')}_${slug}`;
+      const stamp = new Date(nowMs()).toISOString();
+      const crew: DevCrew = {
+        id,
+        cityId: args.data.cityId,
+        name: args.data.name,
+        nameBn: args.data.nameBn ?? null,
+        departmentId: args.data.departmentId ?? null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      getStore().crews.set(id, crew);
+      return crew;
+    },
+    update(args: {
+      where: { id: string };
+      data: Partial<{
+        name: string;
+        nameBn: string | null;
+        departmentId: string | null;
+      }>;
+    }): DevCrew {
+      const existing = getStore().crews.get(args.where.id);
+      if (!existing) throw new Error(`crew ${args.where.id} not found`);
+      const updated: DevCrew = {
+        ...existing,
+        ...args.data,
+        // `updatedAt` is a version marker, so it must move strictly
+        // forward — see `bumpedTimestamp` for why `nowIso()` alone
+        // is not enough under the pinned clock.
+        updatedAt: bumpedTimestamp(existing.updatedAt),
+      };
+      getStore().crews.set(args.where.id, updated);
+      return updated;
+    },
+    delete(args: { where: { id: string } }): void {
+      getStore().crews.delete(args.where.id);
+    },
+  },
   user: {
     findUnique(args: { where: { id: string } }): DevUser | null {
       return getStore().users.get(args.where.id) ?? null;
@@ -1864,8 +2262,22 @@ export const devDb = {
          */
         departmentId?: string | null;
         email?: string | null;
+        /**
+         * WO-003 — the crew TEAM the new member belongs to.
+         *
+         * Mirrors the Prisma `User.crewId String?` column. Optional,
+         * because a citizen / dispatcher / admin is never a crew
+         * member, and because the database's `onDelete: SetNull`
+         * leaves it null for a member not yet grouped.
+         */
+        crewId?: string | null;
+        nameBn?: string | null;
+        status?: 'active' | 'invited' | 'disabled';
+        lastLoginAt?: string | null;
+        disabledAt?: string | null;
       };
     }): DevUser {
+      const createdAt = nowIso();
       const u: DevUser = {
         id: args.data.id,
         cityId: args.data.cityId,
@@ -1873,10 +2285,17 @@ export const devDb = {
         phone: args.data.phone,
         nid: args.data.nid,
         name: args.data.name,
+        nameBn: args.data.nameBn ?? null,
         email: args.data.email ?? null,
         passwordHash: args.data.passwordHash,
         wardId: args.data.wardId,
         departmentId: args.data.departmentId ?? null,
+        crewId: args.data.crewId ?? null,
+        status: args.data.status ?? 'active',
+        lastLoginAt: args.data.lastLoginAt ?? null,
+        disabledAt: args.data.disabledAt ?? null,
+        createdAt,
+        updatedAt: createdAt,
         languageOverride: null,
         webAuthnCredentials: null,
         webAuthnChallenge: null,
@@ -2032,6 +2451,33 @@ export const devDb = {
       };
       orderBy?: { createdAt: 'asc' | 'desc' };
       take?: number;
+      /**
+       * Offset pagination — the number of matching rows to skip
+       * before the first returned row.
+       *
+       * WHY THIS IS IMPLEMENTED RATHER THAN ADVERTISED-AWAY
+       * (2026-11-21, BUG-5 in finalize.md §6). The dev store's
+       * `KNOWN_ARGS` allowlist has always listed `'skip'`, but the
+       * body only honoured `take`. A caller passing `{ skip: 10 }`
+       * therefore got the FIRST page again — silently, with no
+       * error. That is the worst shape of divergence: the dev store
+       * claims to speak Prisma's dialect, and a query that is
+       * correct against Postgres returns the wrong rows in the mode
+       * the whole Playwright suite runs in. The dev store must match
+       * Prisma, not the other way round.
+       *
+       * SEMANTICS — Prisma's `skip` + `take` are SQL `OFFSET` +
+       * `LIMIT`: skip first, then take from what is left. `skip: 10,
+       * take: 5` returns rows 11..15 of the ordered, filtered set,
+       * not rows 1..5 of the set shifted by 10 and then truncated.
+       * The order of operations here is filter → sort → offset →
+       * limit, matching that.
+       *
+       * This is a DIFFERENT limitation from the `where`-clause
+       * string-equality problem (see `lib/admin/tickets-query.ts`),
+       * which is a range-filtering gap and is NOT fixed here.
+       */
+      skip?: number;
     }): DevTicket[] {
       // The dev store mirrors the Prisma query surface. Prisma rejects
       // unknown top-level filter keys (e.g. a `reporterId` placed
@@ -2083,7 +2529,15 @@ export const devDb = {
         const dir = args.orderBy?.createdAt === 'desc' ? -1 : 1;
         return dir * (a.createdAt < b.createdAt ? -1 : 1);
       });
-      return typeof args.take === 'number' ? filtered.slice(0, args.take) : filtered;
+      // Prisma's pagination is SQL `OFFSET` + `LIMIT`: the offset is
+      // applied to the ORDERED, FILTERED set, and `take` then limits
+      // what is left. Slicing the offset and the limit separately —
+      // `slice(skip, skip + take)` — would be wrong for a negative
+      // `take` (Prisma's "take the last n" form), so the offset is
+      // taken first and the limit is applied to the remainder.
+      const offset = typeof args.skip === 'number' ? Math.max(0, args.skip) : 0;
+      const paged = offset > 0 ? filtered.slice(offset) : filtered;
+      return typeof args.take === 'number' ? paged.slice(0, args.take) : paged;
     },
     create(args: {
       data: Omit<DevTicket, 'id' | 'createdAt' | 'updatedAt' | 'resolvedAt' | 'duplicateOfId' | 'closeReason' | 'feedback'> & {
@@ -2113,6 +2567,10 @@ export const devDb = {
         createdAt: now,
         updatedAt: now,
         resolvedAt: null,
+        routedAt: null,
+        firstResponseAt: null,
+        assignedAt: null,
+        startedAt: null,
       };
       // THE DEDUP-KEY UNIQUE INDEX (2026-11-08).
       //
@@ -2194,10 +2652,7 @@ export const devDb = {
     }): number {
       const cur = getStore().tickets.get(args.where.id);
       if (!cur) return 0;
-      if (
-        args.where.status !== undefined &&
-        cur.status !== args.where.status
-      ) {
+      if (args.where.status !== undefined && cur.status !== args.where.status) {
         return 0;
       }
       if (
@@ -2246,19 +2701,28 @@ export const devDb = {
         uploadedAt: args.data.uploadedAt ?? nowIso(),
       };
       const store = getStore();
-      const list = store.ticketPhotos.get(args.data.ticketId) ?? [];
-      list.push(row);
-      list.sort((a, b) => (a.uploadedAt < b.uploadedAt ? -1 : 1));
-      store.ticketPhotos.set(args.data.ticketId, list);
+      const existing = store.ticketPhotos.get(args.data.ticketId) ?? [];
+      // Build a fresh sorted copy (never mutate in place) with a
+      // deterministic `id` tiebreak when two photos share an instant.
+      const next = [...existing, row].sort((a, b) => {
+        if (a.uploadedAt !== b.uploadedAt) {
+          return a.uploadedAt < b.uploadedAt ? -1 : 1;
+        }
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+      store.ticketPhotos.set(args.data.ticketId, next);
       return row;
     },
     findManyForTicket(args: { ticketId: string }): DevTicketPhoto[] {
       const list = getStore().ticketPhotos.get(args.ticketId) ?? [];
       // Always return a fresh, sorted copy so callers cannot mutate
       // the store's internal state by holding a reference.
-      return list
-        .slice()
-        .sort((a, b) => (a.uploadedAt < b.uploadedAt ? -1 : 1));
+      return list.slice().sort((a, b) => {
+        if (a.uploadedAt !== b.uploadedAt) {
+          return a.uploadedAt < b.uploadedAt ? -1 : 1;
+        }
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
     },
     /**
      * The DELETE flow: the citizen's `DELETE /api/tickets/[id]/photos/[idx]`
@@ -2276,7 +2740,12 @@ export const devDb = {
       const list = store.ticketPhotos.get(args.ticketId) ?? [];
       const citizenRows = list
         .slice()
-        .sort((a, b) => (a.uploadedAt < b.uploadedAt ? -1 : 1))
+        .sort((a, b) => {
+          if (a.uploadedAt !== b.uploadedAt) {
+            return a.uploadedAt < b.uploadedAt ? -1 : 1;
+          }
+          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        })
         .filter((p) => p.uploadedByRole === 'citizen');
       const target = citizenRows[args.idx];
       if (!target) return null;
@@ -2372,9 +2841,7 @@ export const devDb = {
       });
       const dir = args.orderBy?.createdAt === 'asc' ? 1 : -1;
       filtered.sort((a, b) => dir * (a.timestamp < b.timestamp ? -1 : 1));
-      return args.take !== undefined
-        ? filtered.slice(0, args.take)
-        : filtered;
+      return typeof args.take === 'number' ? filtered.slice(0, args.take) : filtered;
     },
   },
   session: {
@@ -2566,6 +3033,42 @@ export const devDb = {
       return true;
     },
   },
+  pushSubscription: {
+    upsert(args: {
+      userId: string;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+    }): DevPushSubscription {
+      const store = getStore();
+      const existing = store.pushSubscriptions.get(args.endpoint);
+      const row: DevPushSubscription = existing
+        ? {
+            ...existing,
+            userId: args.userId,
+            p256dh: args.p256dh,
+            auth: args.auth,
+          }
+        : {
+            id: `sub_${randomUUID().slice(0, 8)}`,
+            userId: args.userId,
+            endpoint: args.endpoint,
+            p256dh: args.p256dh,
+            auth: args.auth,
+            createdAt: nowIso(),
+          };
+      store.pushSubscriptions.set(args.endpoint, row);
+      return row;
+    },
+    delete(args: { endpoint: string }): void {
+      getStore().pushSubscriptions.delete(args.endpoint);
+    },
+    findMany(args: { where: { userId: string } }): DevPushSubscription[] {
+      return [...getStore().pushSubscriptions.values()].filter(
+        (s) => s.userId === args.where.userId,
+      );
+    },
+  },
 };
 
 export interface DevTicketWithTrail extends DevTicket {
@@ -2628,37 +3131,65 @@ export interface DevTicketWithTrail extends DevTicket {
 }
 
 export function getTicketWithTrail(id: string): DevTicketWithTrail | null {
-  const t = devDb.ticket.findUnique({ where: { id } });
-  if (!t) return null;
-  const trail = getStore()
-    .trail.filter((e) => e.ticketId === id)
-    .sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1));
-  const category = devDb.category.findUnique({ where: { id: t.categoryId } });
-  const ward = devDb.ward.findUnique({ where: { id: t.wardId } });
-  const city = devDb.city.findUnique({ where: { id: t.cityId } });
-  const reporter = devDb.user.findUnique({ where: { id: t.reporterId } });
-  const photos = devDb.ticketPhoto.findManyForTicket({ ticketId: id });
-  // Join each trail entry's actor name, mirroring the Prisma path
-  // (`trail: { include: { actor: { select: { name: true } } } }`).
-  const trailWithActors = trail.map((e) => ({
-    ...e,
-    actorName: devDb.user.findUnique({ where: { id: e.actorId } })?.name ?? null,
-  }));
-  return {
-    ...t,
-    trail: trailWithActors,
-    photos,
-    departmentId: category?.departmentId ?? null,
-    wardName: ward?.name ?? null,
-    wardNameBn: ward?.nameBn ?? null,
-    cityName: city?.name ?? null,
-    cityNameBn: city?.nameBn ?? null,
-    reporterName: reporter?.name ?? null,
-    assignedCrewName: t.assignedCrewId
-      ? (devDb.user.findUnique({ where: { id: t.assignedCrewId } })?.name ?? null)
-      : null,
-    categorySlug: category?.slug ?? null,
-    categoryName: category?.name ?? null,
-    categoryNameBn: category?.nameBn ?? null,
-  };
+  const [result] = getTicketsWithTrails([id]);
+  return result ?? null;
+}
+
+/**
+ * Batch-load tickets with their trails, photos, and denormalised
+ * category/ward/city/actor display fields in a single pass.
+ * Preserves the caller's id order (skipping missing ids).
+ */
+export function getTicketsWithTrails(ids: string[]): DevTicketWithTrail[] {
+  if (ids.length === 0) return [];
+  const store = getStore();
+  const wantedIds = new Set(ids);
+
+  const trailsByTicket = new Map<string, DevTrailEntry[]>();
+  for (const e of store.trail) {
+    if (!wantedIds.has(e.ticketId)) continue;
+    let bucket = trailsByTicket.get(e.ticketId);
+    if (!bucket) {
+      bucket = [];
+      trailsByTicket.set(e.ticketId, bucket);
+    }
+    bucket.push(e);
+  }
+
+  const out: DevTicketWithTrail[] = [];
+  for (const id of ids) {
+    const t = store.tickets.get(id);
+    if (!t) continue;
+    const rawTrail = trailsByTicket.get(id) ?? [];
+    const trail = rawTrail
+      .slice()
+      .sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0));
+    const category = store.categories.get(t.categoryId) ?? null;
+    const ward = store.wards.get(t.wardId) ?? null;
+    const city = store.cities.get(t.cityId) ?? null;
+    const reporter = store.users.get(t.reporterId) ?? null;
+    const photos = devDb.ticketPhoto.findManyForTicket({ ticketId: id });
+    const trailWithActors = trail.map((e) => ({
+      ...e,
+      actorName: store.users.get(e.actorId)?.name ?? null,
+    }));
+    out.push({
+      ...t,
+      trail: trailWithActors,
+      photos,
+      departmentId: category?.departmentId ?? null,
+      wardName: ward?.name ?? null,
+      wardNameBn: ward?.nameBn ?? null,
+      cityName: city?.name ?? null,
+      cityNameBn: city?.nameBn ?? null,
+      reporterName: reporter?.name ?? null,
+      assignedCrewName: t.assignedCrewId
+        ? (store.users.get(t.assignedCrewId)?.name ?? null)
+        : null,
+      categorySlug: category?.slug ?? null,
+      categoryName: category?.name ?? null,
+      categoryNameBn: category?.nameBn ?? null,
+    });
+  }
+  return out;
 }

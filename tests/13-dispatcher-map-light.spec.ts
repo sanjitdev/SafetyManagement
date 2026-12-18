@@ -30,9 +30,6 @@ import { test, expect, request as pwRequest, APIRequestContext, Page } from '@pl
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const VIEWPORT = { width: 1440, height: 900 };
 const DHAKA_CENTER = { lat: 23.7890, lng: 90.4075 };
-const CITY_ID = 'city_dhaka_north';
-const WARD_ID = 'ward_14';
-const CATEGORY_ID = 'cat_streetlight';
 
 async function devLogin(
   ctx: APIRequestContext,

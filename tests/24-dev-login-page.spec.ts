@@ -36,7 +36,7 @@
  * new Bolt can re-skin it if it sticks around.
  */
 
-import { test, expect, request as pwRequest, APIRequestContext } from '@playwright/test';
+import { test, expect, request as pwRequest } from '@playwright/test';
 import { waitForHydrated } from './helpers/hydration';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';

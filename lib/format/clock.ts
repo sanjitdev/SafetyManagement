@@ -118,6 +118,25 @@ function pinnedEpoch(): number | null {
  * for security or liveness decisions — session expiry, rate limiting
  * and lockouts must run on the real clock even under a pinned test
  * harness, or a frozen clock would freeze those too.
+ *
+ * EVERY RENDERED RELATIVE AGE MUST USE THIS
+ * -----------------------------------------
+ * A "3 days ago" label is computed as `now - createdAt`. If `now` is
+ * the wall clock, the label moves with the calendar, and a VISUAL
+ * BASELINE that embeds one can only ever hold for the day it was
+ * captured.
+ *
+ * That is not a hypothetical: the `10-dispatcher-queue-light` baseline
+ * was captured on 2026-11-18 and read "14 day ago"; three days later
+ * the same page read "17 day ago", and the baseline failed on 6% of
+ * its pixels — every one of them a changed character in a timestamp.
+ *
+ * The dev store's SEED is frozen by `CITYFIX_SEED_NOW`, but freezing
+ * the seed is not enough: the RENDERER has to read the same clock, or
+ * the two disagree by exactly the time since the baseline was taken.
+ *
+ * So: `nowMs()`, never `Date.now()`, in anything that renders a
+ * duration or an age.
  */
 export function nowMs(): number {
   const pinned = pinnedEpoch();

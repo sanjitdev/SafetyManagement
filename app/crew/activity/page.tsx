@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { useSession } from '@/components/SessionProvider';
 import { useLanguage } from '@/components/useLanguage';
 import { ticketReference } from '@/lib/crew/ticket-reference';
@@ -47,7 +48,7 @@ interface HistoryTicket {
 }
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return lang === 'bn' ? 'এইমাত্র' : 'just now';
   if (minutes < 60) {
@@ -66,7 +67,7 @@ function shortTicketId(id: string): string {
 }
 
 export default function CrewActivityPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [tickets, setTickets] = useState<HistoryTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

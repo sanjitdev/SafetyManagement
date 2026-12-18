@@ -879,6 +879,72 @@ test.describe('Scenario C — /reports shows the public code and the filter chip
       `the report filed as "${ticketId}" (code ${expectedCode}) must appear on the list`,
     ).toContain(expectedCode);
   });
+
+  /**
+   * The chip row must not render while the counts are still unknown.
+   *
+   * WHY THIS TEST IS DETERMINISTIC
+   * -------------------------------
+   * The counts on the filter chips come from the citizen's OWN
+   * reports, which are fetched client-side. Before the fetch lands,
+   * `mine` is empty and every chip counts 0 — so the row used to
+   * render "All (0)" on the first paint and then pop to the real
+   * count a moment later.
+   *
+   * That is a lie on screen ("you have no reports"), and it was also
+   * a race the scenario above could lose: it failed intermittently in
+   * CI with `the "all" chip must count at least the citizen
+   * own-report count — received: 0`. The failure reproduced on the
+   * pre-ward-layer commit, so it was never caused by the ward work —
+   * it was simply waiting for a slow enough run.
+   *
+   * A test that samples the chips "quickly enough" is a timing test,
+   * and timing tests are exactly what was flaky here. So this test
+   * OPENS THE WINDOW ON PURPOSE: it delays the activity response
+   * until the test says otherwise, which makes the loading state
+   * persist long enough to be asserted on deterministically.
+   */
+  test('the chip row waits for the counts instead of showing zero', async ({
+    page,
+  }) => {
+    await loginAs(page, 'citizen');
+
+    // Hold the ticket feed open. The route must not resolve until
+    // this gate is released.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/v1/activity?*', async (route) => {
+      await gate;
+      await route.continue();
+    });
+
+    await page.goto(`${BASE}/reports`, { waitUntil: 'domcontentloaded' });
+
+    // The chip row MUST NOT be on screen while the counts are
+    // unknown. Without the gate it renders "All (0)".
+    await expect(
+      page.locator('[data-testid="reports-filter-row"]'),
+      'the filter chip row must not render before the counts have loaded — ' +
+        'it would show "All (0)", claiming the citizen has no reports',
+    ).toHaveCount(0);
+
+    // The list body shows its skeleton in the meantime.
+    await expect(page.locator('.reports-loading-list')).toHaveCount(1);
+
+    // Release the feed; the chip row appears with the real counts.
+    release();
+    await page.unroute('**/api/v1/activity?*');
+    await expect(page.locator('[data-testid="reports-filter-row"]')).toHaveCount(1);
+
+    const allLabel = await page
+      .locator('[data-testid="reports-filter-chips"] button')
+      .first()
+      .innerText();
+    const allCount = Number(allLabel.match(/\(\s*(\d+)\s*\)/)?.[1] ?? 'NaN');
+    expect(allCount, `the "all" chip ("${allLabel}") must carry the real count`).toBeGreaterThan(0);
+  });
 });
 
 // =========================================================================

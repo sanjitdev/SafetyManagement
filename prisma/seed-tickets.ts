@@ -716,7 +716,7 @@ function assertExceptionsAreUsed(reports: SeedReport[]): void {
  * created: the database has 2 seeded `Crew` rows and 3 crew personas,
  * and adding staff would contradict the "keep existing staff" decision.
  */
-const ACTORS = {
+const _ACTORS = {
   dispatcher: 'user_dispatcher_habib',
   admin: 'user_admin_anwar',
   crewStreetlight: 'user_crew_rashid',
@@ -2007,6 +2007,18 @@ export async function seedTickets(
       );
     }
 
+    const routedStep = r.trail.find((s) => s.toStatus === 'routed');
+    const startedStep = r.trail.find((s) => s.toStatus === 'in_progress');
+    const firstNonSubmitted = r.trail.find((s) => s.toStatus !== 'submitted');
+    const routedAt = routedStep ? stepAt(createdMs, routedStep.afterH) : null;
+    const startedAt = startedStep ? stepAt(createdMs, startedStep.afterH) : null;
+    const firstResponseAt = firstNonSubmitted
+      ? stepAt(createdMs, firstNonSubmitted.afterH)
+      : prioritySetAt;
+    const assignedAt = r.assignedCrewId
+      ? (routedAt ?? updatedAt)
+      : null;
+
     const ticketData = {
       wardId,
       categoryId,
@@ -2031,6 +2043,10 @@ export async function seedTickets(
       createdAt,
       updatedAt,
       resolvedAt,
+      routedAt,
+      firstResponseAt,
+      assignedAt,
+      startedAt,
       version,
       // `dedupKey` is deliberately left NULL on every row. See the
       // header for why.

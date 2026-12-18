@@ -85,6 +85,10 @@ export interface TicketLike {
   photos?: PhotoLike[];
   createdAt: Date | string;
   resolvedAt: Date | string | null;
+  routedAt?: Date | string | null;
+  firstResponseAt?: Date | string | null;
+  assignedAt?: Date | string | null;
+  startedAt?: Date | string | null;
   /**
    * WHY the ticket was closed, and (when it was closed as a
    * duplicate) WHICH ticket it duplicates.
@@ -268,6 +272,13 @@ export interface SerializedTicket {
   createdAt: string;
   resolvedAt: string | null;
   /**
+   * Lifecycle timestamps (staff-only; null on the citizen serializer).
+   */
+  routedAt: string | null;
+  firstResponseAt: string | null;
+  assignedAt: string | null;
+  startedAt: string | null;
+  /**
    * Why the ticket was closed (`'duplicate'`) and which ticket it
    * duplicates. Staff-only — see the note on `TicketLike`.
    */
@@ -442,6 +453,10 @@ export function serializeTicketForRole(
             ? ticket.resolvedAt
             : ticket.resolvedAt.toISOString())
         : null,
+      routedAt: null,
+      firstResponseAt: null,
+      assignedAt: null,
+      startedAt: null,
       // Internal fields explicitly nulled out:
       assignedCrewId: null,
       internalNote: null,
@@ -502,6 +517,26 @@ export function serializeTicketForRole(
       ? (typeof ticket.resolvedAt === 'string'
           ? ticket.resolvedAt
           : ticket.resolvedAt.toISOString())
+      : null,
+    routedAt: ticket.routedAt
+      ? (typeof ticket.routedAt === 'string'
+          ? ticket.routedAt
+          : ticket.routedAt.toISOString())
+      : null,
+    firstResponseAt: ticket.firstResponseAt
+      ? (typeof ticket.firstResponseAt === 'string'
+          ? ticket.firstResponseAt
+          : ticket.firstResponseAt.toISOString())
+      : null,
+    assignedAt: ticket.assignedAt
+      ? (typeof ticket.assignedAt === 'string'
+          ? ticket.assignedAt
+          : ticket.assignedAt.toISOString())
+      : null,
+    startedAt: ticket.startedAt
+      ? (typeof ticket.startedAt === 'string'
+          ? ticket.startedAt
+          : ticket.startedAt.toISOString())
       : null,
     assignedCrewId: ticket.assignedCrewId,
     internalNote: ticket.internalNote,

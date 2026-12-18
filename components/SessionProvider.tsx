@@ -80,7 +80,14 @@ export interface SessionScope {
 }
 
 export interface SessionPayload {
-  authenticated: boolean;
+  /**
+   * Whether the user is signed in.
+   *
+   * `null` means UNKNOWN — the server did not answer. It is NOT the
+   * same as `false` ("the server said I am not signed in"), and the
+   * difference matters: see `fetchSession`.
+   */
+  authenticated: boolean | null;
   session: SessionScope | null;
 }
 
@@ -128,19 +135,43 @@ let inFlight: Promise<SessionPayload> | null = null;
 const SESSION_CACHE_TTL_MS = 5_000;
 let cached: { payload: SessionPayload; at: number } | null = null;
 
+/**
+ * The "the server did not answer" payload.
+ *
+ * `authenticated: null` is UNKNOWN, which every consumer already
+ * handles by doing nothing (they all guard with
+ * `if (authenticated === null) return;`).
+ */
+const UNKNOWN: SessionPayload = { authenticated: null, session: null };
+
 async function fetchSession(): Promise<SessionPayload> {
   try {
     const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
-    if (!res.ok) return { authenticated: false, session: null };
+    if (!res.ok) {
+      // THE SERVER DID NOT ANSWER — this is NOT a sign-out.
+      //
+      // The old code returned `{ authenticated: false }` here, which
+      // the admin pages read as "signed out" and answered with a
+      // redirect to `/login`. So a transient 500, a 429 from a proxy,
+      // or a slow dev-compile logged a perfectly valid session out of
+      // the UI and threw the user back at the login page.
+      //
+      // `/api/auth/status` always answers 200 today, so this was
+      // latent rather than active — but the endpoint sits behind no
+      // cache and no error envelope, so any future throw inside it
+      // turns into a spurious logout. Unknown is the honest answer,
+      // and every consumer already handles it.
+      return UNKNOWN;
+    }
     const data = (await res.json()) as SessionPayload;
     return {
       authenticated: Boolean(data?.authenticated),
       session: data?.session ?? null,
     };
   } catch {
-    // Treat an unreachable endpoint as "signed out" rather than throwing —
-    // the header then renders the sign-in pair, which is the safe default.
-    return { authenticated: false, session: null };
+    // The endpoint was unreachable (offline, DNS, the server is down).
+    // Same reasoning as the non-2xx branch: unknown, not signed out.
+    return UNKNOWN;
   }
 }
 

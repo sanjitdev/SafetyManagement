@@ -46,8 +46,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
-import { ApiError, requireRole, requireSameCity } from '@/lib/auth/guards';
+import { db, getActiveSession } from '@/lib/db-switch';
+import {
+  ApiError,
+  isWithinScope,
+  requireRole,
+  requireSameCity,
+} from '@/lib/auth/guards';
+import { paginateByKeyCursor } from '@/lib/platform/cursor';
 
 const MAP_STATUS_VALUES = ['submitted', 'routed', 'in_progress'] as const;
 
@@ -78,6 +84,7 @@ const QuerySchema = z.object({
       { message: 'invalid_bbox' },
     ),
   limit: z.coerce.number().int().min(1).max(200).default(200),
+  cursor: z.string().min(1).optional(),
   // The dispatcher's `?cityId=` is NOT honoured; the session's
   // cityId is the only city the API reads. We accept the query
   // parameter so a typo returns a 400 instead of silently being
@@ -107,6 +114,7 @@ export async function GET(req: NextRequest) {
     status: req.nextUrl.searchParams.get('status') ?? undefined,
     bbox: req.nextUrl.searchParams.get('bbox') ?? undefined,
     limit: req.nextUrl.searchParams.get('limit') ?? undefined,
+    cursor: req.nextUrl.searchParams.get('cursor') ?? undefined,
     cityId: req.nextUrl.searchParams.get('cityId') ?? undefined,
   });
   if (!parsed.success) {
@@ -115,7 +123,7 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  const { status, bbox, limit } = parsed.data;
+  const { status, bbox, limit, cursor } = parsed.data;
 
   // Status filter: by default all three dispatcher-visible statuses.
   const wantedStatuses: typeof MAP_STATUS_VALUES[number][] = status && status.length > 0
@@ -161,54 +169,52 @@ export async function GET(req: NextRequest) {
   const categoryIds = [
     ...new Set(candidates.map((t) => t.categoryId)),
   ];
-  for (const categoryId of categoryIds) {
-    const category = await db.category.findUnique({ where: { id: categoryId } });
-    categoryDepartment.set(categoryId, category?.departmentId ?? null);
+  if (categoryIds.length > 0) {
+    const categories = await db.category.findMany({
+      where: { id: { in: categoryIds } },
+    });
+    for (const category of categories) {
+      categoryDepartment.set(category.id, category.departmentId ?? null);
+    }
   }
 
   const filtered = candidates.filter((t) => {
-    if (session!.wardId && t.wardId !== session!.wardId) return false;
-    if (session!.departmentId) {
-      const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
-      if (ticketDepartment && ticketDepartment !== session!.departmentId) {
-        return false;
-      }
-    }
-    return true;
+    const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
+    return isWithinScope(session!, t.wardId, ticketDepartment);
   });
 
-  // Map to the minimal pin shape. The serializer is overkill for
-  // a pin (we don't need the trail / internalNote on the map);
-  // the API just returns what the map needs to draw + the click
-  // handler needs to fetch the detail page.
-  //
-  // The denormalised category / ward display names come along for
-  // the ride: the side panel opened on pin click used to render the
-  // raw `cat_*` / `ward_*` ids, which meant a dispatcher had to
-  // know the id scheme to read the map. Resolved through the same
-  // `getTicketWithTrail` join the queue uses.
-  const pins = await Promise.all(
-    filtered.slice(0, limit).map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      return {
-        id: t.id,
-        lat: t.locationLat,
-        lng: t.locationLng,
-        status: t.status,
-        categoryId: t.categoryId,
-        categorySlug: withTrail?.categorySlug ?? null,
-        categoryName: withTrail?.categoryName ?? null,
-        categoryNameBn: withTrail?.categoryNameBn ?? null,
-        wardId: t.wardId,
-        wardName: withTrail?.wardName ?? null,
-        wardNameBn: withTrail?.wardNameBn ?? null,
-        createdAt:
-          typeof t.createdAt === 'string'
-            ? t.createdAt
-            : (t.createdAt as Date).toISOString(),
-      };
-    }),
-  );
+  const { items: paged, nextCursor } = paginateByKeyCursor({
+    rows: filtered,
+    cursor,
+    limit,
+    direction: 'desc',
+    getTs: (t) => t.createdAt,
+    getId: (t) => t.id,
+  });
 
-  return NextResponse.json({ pins });
+  const withTrails = await db.ticket.findManyWithTrails(paged.map((t) => t.id));
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+
+  const pins = paged.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    return {
+      id: t.id,
+      lat: t.locationLat,
+      lng: t.locationLng,
+      status: t.status,
+      categoryId: t.categoryId,
+      categorySlug: withTrail?.categorySlug ?? null,
+      categoryName: withTrail?.categoryName ?? null,
+      categoryNameBn: withTrail?.categoryNameBn ?? null,
+      wardId: t.wardId,
+      wardName: withTrail?.wardName ?? null,
+      wardNameBn: withTrail?.wardNameBn ?? null,
+      createdAt:
+        typeof t.createdAt === 'string'
+          ? t.createdAt
+          : (t.createdAt as Date).toISOString(),
+    };
+  });
+
+  return NextResponse.json({ pins, nextCursor });
 }

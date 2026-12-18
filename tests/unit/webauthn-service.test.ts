@@ -55,7 +55,6 @@ import {
   verifyAssertion,
   revokeCredential,
 } from '@/lib/auth/webauthn';
-import { ApiError } from '@/lib/auth/guards';
 import { resetStore, devDb, DEV_ADMIN_ID } from '@/lib/dev-store';
 import { db } from '@/lib/db-switch';
 import type { DevUser, DevWebAuthnCredential } from '@/lib/dev-store';

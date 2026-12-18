@@ -141,6 +141,7 @@ export async function transitionTicket(input: TransitionInput): Promise<void> {
   const expectedVersion = ticket.version ?? 0;
 
   await withTransaction(async (tx) => {
+    const nowIso = new Date().toISOString();
     // COMPARE-AND-SWAP. The `where` clause carries BOTH the status
     // and the version this call read. If another writer got there
     // first, the predicate matches zero rows and `count` is 0 —
@@ -154,8 +155,17 @@ export async function transitionTicket(input: TransitionInput): Promise<void> {
       data: {
         status: input.toStatus,
         version: expectedVersion + 1,
+        ...(input.toStatus === 'routed' && !ticket.routedAt
+          ? { routedAt: nowIso }
+          : {}),
+        ...(input.toStatus === 'in_progress' && !ticket.startedAt
+          ? { startedAt: nowIso }
+          : {}),
+        ...(input.toStatus !== 'submitted' && !ticket.firstResponseAt
+          ? { firstResponseAt: nowIso }
+          : {}),
         ...(input.toStatus === 'resolved'
-          ? { resolvedAt: new Date().toISOString() }
+          ? { resolvedAt: nowIso }
           : {}),
         // Release the dedup key when the ticket leaves the open
         // statuses.

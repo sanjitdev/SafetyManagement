@@ -81,7 +81,13 @@ export interface MapPin {
   wardNameBn?: string | null;
 }
 
-interface DispatcherMapProps {
+/**
+ * The map's props.
+ *
+ * Exported so the page can type the boundary that owns the dynamic
+ * import (`app/dispatcher/map/page.tsx`) without restating them.
+ */
+export interface DispatcherMapProps {
   pins: MapPin[];
   center: { lat: number; lng: number };
   onPinClick: (pin: MapPin) => void;

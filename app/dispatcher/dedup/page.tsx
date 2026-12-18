@@ -91,7 +91,7 @@ function distanceLabel(ticket: TicketSummary, original: TicketSummary, lang: Lan
 }
 
 export default function DispatcherDedupReviewPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [flags, setFlags] = useState<DedupFlagRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

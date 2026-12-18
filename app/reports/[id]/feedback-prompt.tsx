@@ -37,7 +37,7 @@
 'use client';
 
 import { useState } from 'react';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { Button } from '@/components/ui';
 // The rating vocabulary lives in a dependency-free module so this

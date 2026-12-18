@@ -2423,6 +2423,20 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
     bn: 'মানচিত্র লোড করা যায়নি',
     en: 'Could not load the map',
   },
+  // The map's FAILURE state, in two halves: a heading that names the
+  // failure and a body that says what to do about it. The body is a
+  // sentence, not a fragment — a failed map is a designed moment.
+  //
+  // The LOADING state needs no key of its own: the skeleton is
+  // announced through the shared `ui.loading.label` by `SkeletonStatus`.
+  'dispatcher.map.load_failed.title': {
+    bn: 'মানচিত্র লোড করা যায়নি',
+    en: 'Could not load the map',
+  },
+  'dispatcher.map.load_failed.body': {
+    bn: 'মানচিত্রের অংশটি লোড করা যায়নি। আবার চেষ্টা করুন।',
+    en: 'The map could not be loaded. Please try again.',
+  },
   // The dispatcher's scope, stated in words. A dispatcher with no
   // ward and no department covers the whole city, and the label says
   // so rather than rendering an empty list of separators.
@@ -3235,9 +3249,13 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   },
   'admin.wards.legend.draft': { bn: 'খসড়া', en: 'Draft' },
   'admin.wards.legend.dhaka': { bn: 'ঢাকা জেলা', en: 'Dhaka district' },
+  // The v1 ward page has no map: the "New ward" form collects the
+  // boundary as raw GeoJSON in a textarea (the full Leaflet.draw
+  // canvas is a later enhancement). The old copy described a
+  // map-drawing flow this page cannot perform.
   'admin.wards.instruction': {
-    bn: 'মানচিত্রে ক্লিক করে ওয়ার্ডের সীমানা আঁকুন, তারপর সংরক্ষণ বোতাম চাপুন।',
-    en: 'Click on the map to draw the ward boundary, then click Save.',
+    bn: 'নতুন ওয়ার্ড বোতাম দিয়ে ওয়ার্ড যোগ করুন। প্রতিটি ওয়ার্ডের নম্বর, নাম এবং GeoJSON বহুভুজ সীমানা প্রয়োজন।',
+    en: 'Add a ward with the New ward button. Each ward needs a number, a name and a boundary polygon in GeoJSON.',
   },
   'admin.wards.error.notClosed': {
     bn: 'বহুভুজ বন্ধ হয়নি। প্রথম বিন্দুতে ফিরে ক্লিক করুন।',

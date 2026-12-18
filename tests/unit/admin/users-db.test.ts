@@ -16,8 +16,8 @@
  *   - `listCityUsers` — the city filter + the optional provisioning
  *     columns (`nameBn` / `status` / `lastLoginAt` / `crewId`) that
  *     are read defensively off the row.
- *   - `listCityCrews` — the dev path returns `[]` (the dev store has
- *     no `crews` collection).
+ *   - `listCityCrews` — the dev path reads the dev store's `crews`
+ *     collection (WO-003), including the city filter.
  *   - `listCitySessions` — the city filter, the optional `userIds`
  *     filter, and the empty-match case.
  *   - `listCityWards` — sorted by ward number ascending.
@@ -70,6 +70,11 @@ function clearStore() {
   store.wards.clear();
   store.departments.clear();
   store.cities.clear();
+  // WO-003 — the crew teams are seeded too, so they have to be
+  // cleared with the rest of the world. Before the dev store grew a
+  // `crews` collection this line did not exist; the crews the admin
+  // console lists are now REAL rows, not a synthesis.
+  store.crews.clear();
 }
 
 beforeEach(() => {
@@ -202,7 +207,45 @@ describe('listCityUsers', () => {
 // ---------------------------------------------------------------------------
 
 describe('listCityCrews', () => {
-  it('returns an empty list on the dev backend (no crews collection)', async () => {
+  it('returns the seeded crews on the dev backend', async () => {
+    // The dev store grew a `crews` collection (WO-003), so the dev
+    // path no longer short-circuits to `[]`. It reads the SAME three
+    // teams the Prisma seed writes, so the admin console resolves
+    // the same crew names in dev and in production.
+    const store = getStore();
+    store.crews.set('crew_mirpur_streetlight', {
+      id: 'crew_mirpur_streetlight',
+      cityId: DEV_CITY_ID,
+      name: 'Mirpur Streetlight Team',
+      nameBn: 'মিরপুর স্ট্রীটলাইট টিম',
+      departmentId: 'dept_streetlight',
+      createdAt: '2026-11-06T09:44:00.000Z',
+      updatedAt: '2026-11-06T09:44:00.000Z',
+    });
+    store.crews.set('crew_other_city', {
+      id: 'crew_other_city',
+      cityId: 'city_other',
+      name: 'Other City Team',
+      nameBn: 'অন্য শহরের দল',
+      departmentId: null,
+      createdAt: '2026-11-06T09:44:00.000Z',
+      updatedAt: '2026-11-06T09:44:00.000Z',
+    });
+
+    const rows = await listCityCrews(DEV_CITY_ID);
+    // The city filter is the point: a crew in another city must not
+    // leak into this city's crew list.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual({
+      id: 'crew_mirpur_streetlight',
+      cityId: DEV_CITY_ID,
+      name: 'Mirpur Streetlight Team',
+      nameBn: 'মিরপুর স্ট্রীটলাইট টিম',
+      departmentId: 'dept_streetlight',
+    });
+  });
+
+  it('returns an empty list when the city has no crews', async () => {
     expect(await listCityCrews(DEV_CITY_ID)).toEqual([]);
   });
 });

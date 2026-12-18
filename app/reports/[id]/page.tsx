@@ -58,6 +58,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { t, type Language } from '@/lib/i18n/keys';
 import { formatTicketId } from '@/lib/format/ticket-id';
 import { formatTimestamp } from '@/lib/format/datetime';
+import { nowMs } from '@/lib/format/clock';
 import { thumbnailBackground } from '@/lib/format/photo-url';
 import { TicketDetailSkeleton } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/components/useLanguage';
@@ -143,7 +144,7 @@ function statusPillKey(status: TicketStatus): StatusKey {
 }
 
 function timeAgoParts(iso: string): { value: number; unitKey: string } {
-  const now = Date.now();
+  const now = nowMs();
   const at = new Date(iso).getTime();
   const ms = Math.max(0, now - at);
   const minutes = Math.round(ms / 60000);

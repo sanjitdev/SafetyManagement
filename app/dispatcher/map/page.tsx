@@ -24,15 +24,38 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import {
+  Component,
+  type ComponentType,
+  type ErrorInfo,
+  lazy,
+  type LazyExoticComponent,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
-import type { MapPin, MapStatus } from '@/components/DispatcherMap';
+import { nowMs } from '@/lib/format/clock';
+import { errorFields, logger } from '@/lib/platform/logger';
+import type {
+  DispatcherMapProps,
+  MapPin,
+  MapStatus,
+} from '@/components/DispatcherMap';
 import { useLanguage } from '@/components/useLanguage';
 import { MAP_STATUS_COLORS } from '@/lib/ui/map-colors';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { FilterChipGroup } from '@/components/ui/FilterChipGroup';
+import { SkeletonBlock, SkeletonStatus } from '@/components/ui/Skeleton';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { Button } from '@/components/ui/Button';
+import { ICONS } from '@/lib/ui/icon-map';
+import { getLanguageSnapshot } from '@/lib/i18n/language-store';
 import { useSession } from '@/components/SessionProvider';
 import { useWardBoundaries } from '@/components/useWardBoundaries';
 
@@ -40,10 +63,17 @@ import { useWardBoundaries } from '@/components/useWardBoundaries';
 // the client only. The page's own state (auth gate, filters,
 // side panel) renders server-side; the map is the
 // dynamic-imported piece.
-const DispatcherMap = dynamic(() => import('@/components/DispatcherMap'), {
-  ssr: false,
-  loading: () => <MapSkeleton />,
-});
+//
+// The loading state is the SKELETON, not a spinner and not a bare
+// ellipsis: a dispatcher staring at a lone "…" had no way to tell a
+// loading map from a broken one.
+//
+// The import is owned by `MapLoadBoundary` rather than by
+// `next/dynamic`, because `next/dynamic` in Next 14 has no `error`
+// option (only `loading`, `loader`, `ssr`, `webpack`, `suspense`)
+// and the app has no `error.tsx` boundary — a failed chunk import
+// would throw straight through and blank the page. See
+// `MapLoadBoundary` for the details.
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -63,7 +93,7 @@ interface PinsResponse {
 }
 
 export default function DispatcherMapPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();
@@ -536,34 +566,60 @@ export default function DispatcherMapPage() {
             }}
           >
             {error ? (
-              <p
-                lang={lang}
-                role="alert"
+              /*
+                The PIN FETCH failed. The map itself is fine — the
+                data behind it is not — so this is the shared
+                `ErrorState` with a retry that re-runs the fetch,
+                not a bare red sentence in the middle of an
+                otherwise empty canvas.
+              */
+              <div
                 style={{
                   position: 'absolute',
                   inset: 0,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 'var(--text-body-sm)',
-                  color: 'var(--color-danger)',
-                  padding: 'var(--space-4)',
-                  textAlign: 'center',
+                  background: 'var(--color-surface-card)',
                 }}
               >
-                {t('dispatcher.map.error', null, lang)}
-              </p>
+                <ErrorState
+                  lang={lang}
+                  data-testid="dispatcher-map-fetch-error"
+                  icon={<ICONS.statusWarning.icon size={28} weight={ICONS.statusWarning.weight} />}
+                  title={t('dispatcher.map.load_failed.title', null, lang)}
+                  description={t('dispatcher.map.load_failed.body', null, lang)}
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void fetchPins()}
+                      data-testid="dispatcher-map-fetch-retry"
+                    >
+                      {t('ui.action.retry', null, lang)}
+                    </Button>
+                  }
+                />
+              </div>
             ) : loading ? (
               <MapSkeleton />
             ) : visiblePins.length === 0 ? (
               <MapEmpty lang={lang} />
             ) : (
-              <DispatcherMap
-                pins={visiblePins}
-                center={DHAKA_CENTER}
-                onPinClick={(pin) => setSelectedPin(pin)}
-                selectedPinId={selectedPin?.id ?? null}
-                wardBoundaries={wards}
+              /*
+                The map's own chunk is behind an error boundary: if
+                the dynamic import fails, the boundary renders the
+                error state instead of the failure blanking the page.
+              */
+              <MapLoadBoundary
+                lang={lang}
+                mapProps={{
+                  pins: visiblePins,
+                  center: DHAKA_CENTER,
+                  onPinClick: (pin) => setSelectedPin(pin),
+                  selectedPinId: selectedPin?.id ?? null,
+                  wardBoundaries: wards,
+                }}
               />
             )}
 
@@ -798,22 +854,257 @@ function SidePanel({
   );
 }
 
+/**
+ * The map's LOADING state.
+ *
+ * This used to render a single centred "…". That is not a skeleton —
+ * it reads as a broken surface, and it gave a dispatcher no way to
+ * tell "the map is still arriving" from "the map is not coming".
+ *
+ * It is now built from the shared skeleton primitives
+ * (`SkeletonStatus` + `SkeletonBlock`) like every other loading
+ * surface in the product, and it is shaped like the thing it
+ * stands in for: one large block for the map canvas, a few smaller
+ * scattered blocks for the pins that are about to land on it, and a
+ * block for the map's own control cluster.
+ *
+ * The blocks are positioned with percentages so the placeholder
+ * keeps its map-like proportions at any container size — the map
+ * canvas is fluid (it fills the region's remaining space), so a
+ * fixed pixel layout would either leave gaps or overflow.
+ */
 function MapSkeleton() {
   return (
-    <div
+    /*
+      `SkeletonStatus` is the OUTER element and it fills the map
+      region (`.dispatcher-map-skeleton` in app/globals.css).
+
+      The order matters. A `role="status"` whose only child is
+      absolutely positioned collapses to a zero-height box: it is
+      announced, but it has no surface, so hit-testing and
+      visibility checks read it as hidden. Making the status element
+      the positioned one gives it a real box AND keeps the
+      announcement.
+    */
+    <SkeletonStatus
+      lang={getLanguageSnapshot()}
+      className="dispatcher-map-skeleton"
       data-testid="dispatcher-map-skeleton"
+    >
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          inset: 0,
+          overflow: 'hidden',
+        }}
+      >
+        {/* The map canvas itself. */}
+        <SkeletonBlock
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: 0,
+            opacity: 0.55,
+          }}
+        />
+
+        {/* The ward mosaic — the faint blocks the pins sit on. */}
+        {[
+          { left: '8%', top: '14%', width: '26%', height: '30%' },
+          { left: '38%', top: '10%', width: '22%', height: '34%' },
+          { left: '64%', top: '18%', width: '28%', height: '26%' },
+          { left: '12%', top: '50%', width: '24%', height: '32%' },
+          { left: '40%', top: '50%', width: '30%', height: '28%' },
+          { left: '74%', top: '50%', width: '18%', height: '34%' },
+        ].map((tile, index) => (
+          <SkeletonBlock
+            key={index}
+            style={{
+              position: 'absolute',
+              left: tile.left,
+              top: tile.top,
+              width: tile.width,
+              height: tile.height,
+              borderRadius: 'var(--radius-sm)',
+              opacity: 0.7,
+            }}
+          />
+        ))}
+
+        {/* The pins — small round blocks, the way the real pins draw. */}
+        {[
+          { left: '22%', top: '28%' },
+          { left: '46%', top: '22%' },
+          { left: '70%', top: '32%' },
+          { left: '30%', top: '62%' },
+          { left: '58%', top: '66%' },
+        ].map((pin, index) => (
+          <SkeletonBlock
+            key={index}
+            style={{
+              position: 'absolute',
+              left: pin.left,
+              top: pin.top,
+              width: 16,
+              height: 16,
+              borderRadius: '50%',
+            }}
+          />
+        ))}
+
+        {/* The map's own zoom control, top-right. */}
+        <div
+          style={{
+            position: 'absolute',
+            top: 'var(--space-3)',
+            right: 'var(--space-3)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-1)',
+          }}
+        >
+          <SkeletonBlock style={{ width: 28, height: 28, borderRadius: 'var(--radius-sm)' }} />
+          <SkeletonBlock style={{ width: 28, height: 28, borderRadius: 'var(--radius-sm)' }} />
+        </div>
+      </div>
+    </SkeletonStatus>
+  );
+}
+
+/**
+ * The map's LOADING / FAILURE boundary.
+ *
+ * WHY NOT `next/dynamic`
+ * ----------------------
+ * `next/dynamic` in Next 14 has no `error` option — only `loading`,
+ * `loader`, `ssr`, `webpack`, `suspense` — and this app has no
+ * `error.tsx` boundary. A failed chunk import would therefore throw
+ * straight through and blank the page. This boundary catches it and
+ * renders the shared `ErrorState`: an icon, a heading, a body and a
+ * retry.
+ *
+ * WHY THE LAZY COMPONENT LIVES IN THE STATE
+ * ------------------------------------------
+ * `React.lazy` CACHES the promise it is given, including a rejected
+ * one. A boundary that merely reset its "failed" flag and re-rendered
+ * the same lazy component would re-throw the same cached rejection —
+ * the retry button would spin forever on a failure it can never
+ * recover from.
+ *
+ * So the lazy component is rebuilt from scratch on every attempt.
+ * A NEW `React.lazy` means a NEW `import()` call, and a new
+ * `import()` of a chunk that failed to load re-attempts the network
+ * fetch — which is exactly what "Try again" must do.
+ *
+ * `ssr: false` is preserved by rendering nothing on the server: the
+ * boundary only creates the lazy component in a browser, and the
+ * client-only import is what makes that safe.
+ */
+class MapLoadBoundary extends Component<
+  { lang: Language; mapProps: DispatcherMapProps },
+  {
+    attempt: number;
+    failed: boolean;
+    MapComponent: LazyExoticComponent<ComponentType<DispatcherMapProps>> | null;
+  }
+> {
+  state: {
+    attempt: number;
+    failed: boolean;
+    MapComponent: LazyExoticComponent<ComponentType<DispatcherMapProps>> | null;
+  } = { attempt: 0, failed: false, MapComponent: null };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    // Logged rather than swallowed: a chunk-load failure is a
+    // deploy/CDN problem, and the stack is the only evidence.
+    //
+    // ⚠️ This is a CLIENT component, so there is no request id to
+    // attach — the request-id middleware stamps the server side, and
+    // this failure happens in the browser. The line still carries the
+    // component stack, which is the useful half here.
+    logger.error('dispatcher.map_chunk_failed', {
+      componentStack: info.componentStack ?? null,
+      ...errorFields(error),
+    });
+  }
+
+  componentDidMount(): void {
+    this.loadMap();
+  }
+
+  /**
+   * Build a FRESH lazy component, which re-attempts the chunk fetch.
+   */
+  private loadMap = (): void => {
+    this.setState((prev) => ({
+      attempt: prev.attempt + 1,
+      failed: false,
+      MapComponent: lazy(() =>
+        import('@/components/DispatcherMap'),
+      ) as LazyExoticComponent<ComponentType<DispatcherMapProps>>,
+    }));
+  };
+
+  render(): ReactNode {
+    if (this.state.failed) {
+      return <MapLoadError lang={this.props.lang} onRetry={this.loadMap} />;
+    }
+    const { MapComponent } = this.state;
+    if (!MapComponent) {
+      // Nothing to show yet (the server render, and the first client
+      // render before the effect runs). The skeleton stands in, so
+      // the region never flashes empty.
+      return <MapSkeleton />;
+    }
+    return (
+      <Suspense fallback={<MapSkeleton />}>
+        <MapComponent {...this.props.mapProps} />
+      </Suspense>
+    );
+  }
+}
+
+/**
+ * The error surface for a failed map.
+ *
+ * A designed moment, not a bare message: the shared `ErrorState`
+ * gives it an icon, a heading that names the failure and a body that
+ * says what to do next.
+ */
+function MapLoadError({ lang, onRetry }: { lang: Language; onRetry: () => void }) {
+  return (
+    <div
       style={{
         position: 'absolute',
         inset: 0,
-        background: 'var(--color-surface-raised)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        color: 'var(--color-ink-tertiary)',
-        fontSize: 'var(--text-body-sm)',
+        background: 'var(--color-surface-card)',
       }}
     >
-      <span>…</span>
+      <ErrorState
+        lang={lang}
+        data-testid="dispatcher-map-error"
+        icon={<ICONS.statusWarning.icon size={28} weight={ICONS.statusWarning.weight} />}
+        title={t('dispatcher.map.load_failed.title', null, lang)}
+        description={t('dispatcher.map.load_failed.body', null, lang)}
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onRetry}
+            data-testid="dispatcher-map-retry"
+          >
+            {t('ui.action.retry', null, lang)}
+          </Button>
+        }
+      />
     </div>
   );
 }
@@ -850,7 +1141,7 @@ function MapEmpty({ lang }: { lang: Language }) {
 }
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) {
     return lang === 'bn' ? 'এইমাত্র' : 'just now';

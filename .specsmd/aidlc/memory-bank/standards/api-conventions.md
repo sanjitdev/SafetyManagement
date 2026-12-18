@@ -71,11 +71,14 @@ spec (OpenAPI) for client codegen.
 - `limit` is the page size: 1–50, default 20. The cap still holds
   per request — pagination means *more requests*, not a bigger
   response.
-- **Cursor, not offset.** Offset would be wrong on the dev store,
-  whose `findMany` allowlists `skip` but never applies it, so
-  offset pagination would silently return the wrong rows in dev
-  mode. The cursor travels through the same JS-side filter that
-  `lib/admin/tickets-query.ts` uses, so both backends agree.
+- **Cursor, not offset.** The dev store's `findMany` now honours
+  `skip` the way Prisma does (offset-then-limit), so offset
+  pagination would no longer be *wrong* in dev mode — but it is
+  still the wrong tool here: an offset shifts every row when a new
+  report arrives mid-scroll, so a reader paging down the feed can
+  see the same report twice or miss one. The cursor travels
+  through the same JS-side filter that `lib/admin/tickets-query.ts`
+  uses, so both backends agree.
 - **The cursor encodes a ticket's id AND its `createdAt`.**
   `createdAt` is not unique — tickets are created in batches — so a
   timestamp-only cursor would either drop the rows that tie with it

@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useSession } from '@/components/SessionProvider';
 import { useWardBoundaries } from '@/components/useWardBoundaries';
 import { useLanguage } from '@/components/useLanguage';
@@ -42,7 +42,7 @@ interface MapTicket {
 }
 
 export default function CrewMapPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [tickets, setTickets] = useState<MapTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

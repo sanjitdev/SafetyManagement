@@ -129,7 +129,12 @@ export function createPinGenerator(fileName: string): PinGenerator {
   let slot = 0;
 
   return () => {
-    const bandStep = Math.floor(slot / WITHIN_BAND_SLOTS);
+    // The band page (the slot index divided by the within-band slot
+    // count). NOT applied to the coordinate — the band does not wrap
+    // to the next stride yet, so a spec that creates more than
+    // `WITHIN_BAND_SLOTS` tickets re-uses a coordinate. Reserved here
+    // so the wrap is visible where it belongs.
+    const _bandStep = Math.floor(slot / WITHIN_BAND_SLOTS);
     const withinBand = slot % WITHIN_BAND_SLOTS;
     slot += 1;
 

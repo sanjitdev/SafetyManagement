@@ -8,7 +8,7 @@
  * a live Postgres, which the unit suite deliberately does not have).
  *
  * Covered:
- *   - `useDevStore()` — reflects the `CITYFIX_DEV_STORE` env var.
+ *   - `isDevStoreMode()` — reflects the `CITYFIX_DEV_STORE` env var.
  *   - `db.city` — findUnique / findUniqueBySlug / findMany /
  *     findFirst / create / update / delete.
  *   - `db.ward` — findFirst / findMany / findUnique / create /
@@ -34,7 +34,7 @@
  */
 
 import { describe, expect, it, beforeEach } from 'vitest';
-import { db, getTicketWithTrail, useDevStore } from '@/lib/db-switch';
+import { db, getTicketWithTrail, isDevStoreMode } from '@/lib/db-switch';
 import { resetStore, getStore, DEV_CITY_ID, DEV_CITIZEN_ID } from '@/lib/dev-store';
 import { nowMs } from '@/lib/format/clock';
 
@@ -51,12 +51,12 @@ const CITY_DATA = {
 };
 
 // ---------------------------------------------------------------------------
-// useDevStore
+// isDevStoreMode
 // ---------------------------------------------------------------------------
 
-describe('useDevStore', () => {
+describe('isDevStoreMode', () => {
   it('is true when CITYFIX_DEV_STORE=1', () => {
-    expect(useDevStore()).toBe(true);
+    expect(isDevStoreMode()).toBe(true);
   });
 });
 

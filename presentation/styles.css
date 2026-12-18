@@ -1,0 +1,954 @@
+/* ==========================================================================
+   CityFix — AI-DLC Journey deck
+   Design tokens mirrored from the product's own design system
+   (design-artifacts/D-Design-System/01-Visual-Design/tokens.css) so the
+   deck and the product read as one system.
+   ========================================================================== */
+
+:root {
+  /* Brand */
+  --primary: #2c5282;
+  --primary-hover: #2a4e73;
+  --primary-soft: #ebf2f8;
+  --on-primary: #ffffff;
+
+  /* Ink */
+  --ink: #0f1419;
+  --ink-secondary: #4a5568;
+  --ink-tertiary: #718096;
+
+  /* Surfaces */
+  --surface-page: #fafaf7;
+  --surface-card: #ffffff;
+  --surface-sunken: #edede8;
+  --surface-inverse: #0f1419;
+
+  /* Borders */
+  --border: #e2e8f0;
+  --border-strong: #cbd5e0;
+
+  /* Semantic */
+  --success: #15803d;
+  --success-soft: #e6f4ec;
+  --warning: #b45309;
+  --warning-soft: #fdf3e4;
+  --danger: #b91c1c;
+  --danger-soft: #fdecec;
+
+  /* Type */
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Consolas, "Liberation Mono",
+    monospace;
+
+  /* Slide geometry (16:9) */
+  --slide-w: 1280px;
+  --slide-h: 720px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #2d3748;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --------------------------------------------------------------------------
+   Deck chrome
+   -------------------------------------------------------------------------- */
+
+.deck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+  padding: 40px 20px 80px;
+}
+
+.slide {
+  position: relative;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  background: var(--surface-page);
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  border-radius: 4px;
+}
+
+/* Slide number + running foot */
+.slide__foot {
+  position: absolute;
+  left: 56px;
+  right: 56px;
+  bottom: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--ink-tertiary);
+  letter-spacing: 0.02em;
+}
+
+.slide__foot strong {
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.slide__num {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   Typography
+   -------------------------------------------------------------------------- */
+
+/* Content region is 720px tall. The footer sits in the bottom 44px, so the
+   body must fit in 720 - 46 (top pad) - 44 (footer reserve) = 630px.
+   Every slide below is sized against that number, not against the viewport. */
+.slide__body {
+  padding: 38px 56px 52px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin: 0 0 10px;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 26px;
+  height: 3px;
+  background: var(--primary);
+  border-radius: 2px;
+}
+
+h1.slide__title {
+  font-size: 44px;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  margin: 0 0 8px;
+}
+
+h2.slide__title {
+  font-size: 33px;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 7px;
+}
+
+.slide__sub {
+  font-size: 16.5px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  margin: 0 0 18px;
+  max-width: 1000px;
+  font-weight: 400;
+}
+
+/* --------------------------------------------------------------------------
+   Layout helpers
+   -------------------------------------------------------------------------- */
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 26px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+/* --------------------------------------------------------------------------
+   Cards
+   -------------------------------------------------------------------------- */
+
+.card {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 15px 18px;
+}
+
+.card--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.card--accent {
+  border-left: 4px solid var(--primary);
+}
+
+.card--success {
+  border-left: 4px solid var(--success);
+}
+
+.card--warning {
+  border-left: 4px solid var(--warning);
+}
+
+.card--danger {
+  border-left: 4px solid var(--danger);
+}
+
+.card__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+  margin: 0 0 6px;
+}
+
+.card__title {
+  font-size: 15.5px;
+  font-weight: 650;
+  margin: 0 0 6px;
+  line-height: 1.28;
+  color: var(--ink);
+}
+
+.card__text {
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.card__text strong {
+  color: var(--ink);
+  font-weight: 620;
+}
+
+/* Bulleted list inside cards */
+.ticks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ticks li {
+  position: relative;
+  padding-left: 19px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.ticks li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.ticks--warn li::before {
+  background: var(--warning);
+}
+
+.ticks--good li::before {
+  background: var(--success);
+}
+
+.ticks strong {
+  color: var(--ink);
+  font-weight: 620;
+}
+
+/* --------------------------------------------------------------------------
+   Metric tiles
+   -------------------------------------------------------------------------- */
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.metric {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 13px 16px;
+  text-align: left;
+}
+
+.metric__value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric__value--sm {
+  font-size: 25px;
+}
+
+.metric__label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-secondary);
+  margin-top: 5px;
+}
+
+.metric__note {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  margin-top: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Pipeline / phase rail (slide 2)
+   -------------------------------------------------------------------------- */
+
+.pipeline {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.pipe {
+  flex: 1;
+  padding: 11px 11px 12px;
+  border-right: 1px solid var(--border);
+  position: relative;
+  min-width: 0;
+}
+
+.pipe:last-child {
+  border-right: none;
+}
+
+.pipe__step {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  letter-spacing: 0.06em;
+}
+
+.pipe__name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  margin: 3px 0 4px;
+  line-height: 1.2;
+}
+
+.pipe__art {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  /* keep the artifact line inside the rail cell rather than clipping */
+  min-height: 44px;
+}
+
+.pipe--done {
+  background: var(--primary-soft);
+}
+
+.pipe--done .pipe__step {
+  color: var(--primary);
+}
+
+/* --------------------------------------------------------------------------
+   "Wanted vs happened" comparison (slide 3)
+   -------------------------------------------------------------------------- */
+
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 26px 1fr;
+  gap: 0;
+  align-items: stretch;
+}
+
+.compare__arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-tertiary);
+  font-size: 18px;
+}
+
+.compare__col {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 13px 16px;
+}
+
+.compare__col--was {
+  background: var(--surface-sunken);
+  border-color: var(--border-strong);
+}
+
+.compare__col--now {
+  border-color: var(--primary);
+  border-width: 2px;
+  background: var(--primary-soft);
+}
+
+.compare__head {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin: 0 0 6px;
+}
+
+.compare__col--was .compare__head {
+  color: var(--ink-tertiary);
+}
+
+.compare__col--now .compare__head {
+  color: var(--primary);
+}
+
+.compare__text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.compare__text strong {
+  color: var(--ink);
+}
+
+/* --------------------------------------------------------------------------
+   Screenshots
+   -------------------------------------------------------------------------- */
+
+/* Four dashboards as a 2x2 thumbnail grid. The panel is a FIXED height so
+   it can never push the slide past the frame, whatever the images do. */
+.shots {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  height: 196px;
+  gap: 8px;
+}
+
+.shot {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shot__img {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+  border-bottom: 1px solid var(--border);
+}
+
+.shot__cap {
+  padding: 4px 7px 5px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--ink-secondary);
+  flex: 0 0 auto;
+}
+
+.shot__cap strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 11px;
+  margin-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Slide 1 — dark hero variant
+   -------------------------------------------------------------------------- */
+
+.slide--hero {
+  background: var(--surface-inverse);
+  color: var(--ink-on-dark, #f7fafc);
+}
+
+.slide--hero .slide__body {
+  padding: 46px 56px 52px;
+  display: flex;
+  flex-direction: column;
+}
+
+.slide--hero .eyebrow {
+  color: #90cdf4;
+}
+
+.slide--hero .eyebrow::before {
+  background: #90cdf4;
+}
+
+.slide--hero h1.slide__title {
+  color: #f7fafc;
+  font-size: 46px;
+}
+
+.slide--hero .slide__sub {
+  color: #cbd5e0;
+  margin-bottom: 20px;
+}
+
+.slide--hero .slide__foot {
+  color: #718096;
+}
+
+.slide--hero .slide__foot strong {
+  color: #90cdf4;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 34px;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+}
+
+.hero-block__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #90cdf4;
+  margin: 0 0 7px;
+}
+
+.hero-block__text {
+  font-size: 14px;
+  line-height: 1.52;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+.hero-block__text strong {
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.hero-block + .hero-block {
+  margin-top: 22px;
+}
+
+.hero-block__text {
+  font-size: 14.5px;
+  line-height: 1.58;
+}
+
+/* Role chips */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #e2e8f0;
+  background: #1a2332;
+}
+
+.chip__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #90cdf4;
+}
+
+/* --------------------------------------------------------------------------
+   Quote / key-message band
+   -------------------------------------------------------------------------- */
+
+.quote {
+  border-left: 4px solid var(--primary);
+  background: var(--primary-soft);
+  border-radius: 0 8px 8px 0;
+  padding: 16px 20px;
+}
+
+.quote p {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.quote cite {
+  display: block;
+  margin-top: 7px;
+  font-size: 12.5px;
+  font-style: normal;
+  color: var(--ink-tertiary);
+}
+
+/* --------------------------------------------------------------------------
+   Footer takeaway strip
+   -------------------------------------------------------------------------- */
+
+.takeaway {
+  margin-top: 14px;
+  background: var(--surface-inverse);
+  border-radius: 8px;
+  padding: 12px 18px;
+  color: #f7fafc;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.takeaway strong {
+  color: #90cdf4;
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   Slide 4 — learning cards
+   -------------------------------------------------------------------------- */
+
+.learn {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.learn__item {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.learn__n {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--primary);
+  letter-spacing: 0.1em;
+  margin: 0 0 5px;
+}
+
+.learn__title {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0 0 5px;
+  line-height: 1.28;
+}
+
+.learn__text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Slide 5 — end-to-end flow
+   -------------------------------------------------------------------------- */
+
+/* The 5 locked citizen steps, in the order the code navigates. */
+.flow-rail {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.flow-rail__step {
+  flex: 1;
+  padding: 9px 12px 10px;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+}
+
+.flow-rail__step--accent {
+  background: var(--primary-soft);
+}
+
+.flow-rail__n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+
+.flow-rail__label {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.flow-rail__route {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-tertiary);
+  margin-top: 3px;
+}
+
+.flow-rail__arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  color: var(--ink-tertiary);
+  font-size: 13px;
+  flex: 0 0 22px;
+}
+
+/* Swimlanes — one per role that touches the ticket. */
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 13px;
+}
+
+.lane {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-card);
+  overflow: hidden;
+  border-top: 3px solid var(--primary);
+  display: flex;
+  flex-direction: column;
+}
+
+.lane--citizen {
+  border-top-color: #2b6cb0;
+}
+.lane--system {
+  border-top-color: #718096;
+}
+.lane--dispatcher {
+  border-top-color: #b7791f;
+}
+.lane--crew {
+  border-top-color: #2f855a;
+}
+
+.lane__role {
+  margin: 0;
+  padding: 7px 12px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+}
+
+.lane__steps {
+  padding: 10px 12px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.lane__step {
+  position: relative;
+  padding-left: 13px;
+}
+
+.lane__step::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.lane__title {
+  font-size: 12.5px;
+  font-weight: 650;
+  margin: 0 0 2px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.lane__text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.lane__text strong {
+  color: var(--ink);
+  font-weight: 620;
+}
+
+.lane__text code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  background: var(--surface-sunken);
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+/* Status machine strip */
+.statusline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.st {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+  background: var(--surface-card);
+}
+
+.st--citizen {
+  border-color: #90cdf4;
+  background: #ebf8ff;
+}
+.st--dispatcher {
+  border-color: #f6e05e;
+  background: #fffbea;
+}
+.st--crew {
+  border-color: #9ae6b4;
+  background: #f0fff4;
+}
+.st--done {
+  border-color: #68d391;
+  background: #e6ffed;
+  color: #22543d;
+}
+
+.st__arrow {
+  color: var(--ink-tertiary);
+  font-size: 13px;
+}
+
+.st__aside {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  margin-left: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Print / PDF export
+   -------------------------------------------------------------------------- */
+
+@media print {
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff;
+  }
+
+  .deck {
+    display: block;
+    padding: 0;
+    gap: 0;
+  }
+
+  .slide {
+    box-shadow: none;
+    border-radius: 0;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

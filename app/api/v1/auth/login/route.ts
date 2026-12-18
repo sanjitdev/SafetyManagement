@@ -40,11 +40,31 @@
  *   - 400 invalid_input (malformed phone / missing password)
  *   - 401 wrong_credentials
  *   - 423 locked (too many attempts within the window)
- *   - 429 rate_limited (per-IP)
+ *   - 429 rate_limited (too many FAILED attempts on this account)
  *
- * The lockout counter lives in a small in-process map keyed by IP for
- * v1. A future Bolt can promote it to the OtpCode-like attempts column
- * on User or a dedicated FailedLogin model.
+ * WHAT THE LIMITS ARE KEYED ON
+ * -----------------------------
+ * Both the lockout counter and the failed-attempt throttle are keyed
+ * on the **account** (`login:<phone>`), NOT on the client IP.
+ *
+ * They used to be keyed on the IP, and that was a live production
+ * bug. The limiter charged its burst bucket on EVERY login — success
+ * or failure — with a capacity of 4 in dev and **1 in production**. So:
+ *
+ *   - The fifth legitimate user behind a shared NAT (an office, a
+ *     campus, a mobile carrier) was answered `429 rate_limited` with
+ *     perfectly correct credentials. In production the fifth was the
+ *     first, because the capacity was 1.
+ *   - Five wrong passwords from one workstation locked out every
+ *     other user behind that IP for ten minutes.
+ *
+ * The IP still identifies the CALLER, but the credentials are what
+ * are being brute-forced, so the limit belongs to the account. This
+ * is the phone-keyed throttle ADR-009 deferred to v1.1.
+ *
+ * The lockout counter lives in a small in-process map for v1. A future
+ * Bolt can promote it to the OtpCode-like attempts column on User or a
+ * dedicated FailedLogin model.
  *
  * Dev-mode note: works the same way — the dev store users table is
  * scanned for the (cityId, phone) pair across all roles.
@@ -57,7 +77,7 @@ import { db } from '@/lib/db-switch';
 import { verifyPassword } from '@/lib/auth/password';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
 import { writeAudit } from '@/lib/platform/audit';
-import { rateLimit } from '@/lib/platform/rate-limit';
+import { chargeFailure } from '@/lib/platform/rate-limit';
 import {
   lockedForMs,
   noteFailure,
@@ -77,30 +97,7 @@ function normalizePhone(raw: string): string {
   return raw;
 }
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  return (fwd?.split(',')[0]?.trim() ?? req.headers.get('x-real-ip') ?? 'unknown');
-}
-
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
-  const rl = rateLimit(`login:${ip}`);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { error: 'rate_limited', retryAfterMs: rl.retryAfterMs },
-      { status: 429, headers: { 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) } },
-    );
-  }
-
-  const attemptKey = `login:${ip}`;
-  const lockedRemaining = lockedForMs(attemptKey);
-  if (lockedRemaining > 0) {
-    return NextResponse.json(
-      { error: 'locked', retryAfterMs: lockedRemaining },
-      { status: 423 },
-    );
-  }
-
   let body: unknown;
   try {
     body = await req.json();
@@ -128,6 +125,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // The attempt key is the ACCOUNT, not the address.
+  //
+  // A shared-NAT office, a campus, or a mobile carrier puts many
+  // distinct users behind one IP. Keying the limit on the IP meant the
+  // fifth correct login was refused with 429 — and in production
+  // (capacity 1) the FIRST was. Keying on the account means a limit
+  // only ever applies to the account being attacked.
+  const attemptKey = `login:${phone}`;
+
+  const lockedRemaining = lockedForMs(attemptKey);
+  if (lockedRemaining > 0) {
+    return NextResponse.json(
+      { error: 'locked', retryAfterMs: lockedRemaining },
+      { status: 423 },
+    );
+  }
+
   // Resolve the city + user.
   const city = await db.city.findUniqueBySlug({ where: { slug: parsed.data.citySlug } });
   if (!city) {
@@ -139,12 +153,32 @@ export async function POST(req: NextRequest) {
   });
   if (!user || !user.passwordHash) {
     // Don't reveal which side is wrong. Count the failure for lockout.
+    const rl = chargeFailure(attemptKey);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'rate_limited', retryAfterMs: rl.retryAfterMs },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) },
+        },
+      );
+    }
     noteFailure(attemptKey);
     return NextResponse.json({ error: 'wrong_credentials' }, { status: 401 });
   }
 
   const ok = await verifyPassword(user.passwordHash, parsed.data.password);
   if (!ok) {
+    const rl = chargeFailure(attemptKey);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'rate_limited', retryAfterMs: rl.retryAfterMs },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) },
+        },
+      );
+    }
     noteFailure(attemptKey);
     const lockedRemaining = lockedForMs(attemptKey);
     if (lockedRemaining > 0) {
@@ -157,6 +191,10 @@ export async function POST(req: NextRequest) {
   }
 
   // Success: clear failure tracking.
+  //
+  // A successful login is NEVER rate-limited. The credential was
+  // correct; charging the bucket here is what locked out the fifth
+  // user behind a shared NAT.
   noteSuccess(attemptKey);
 
   // Mint a session and set the cookie.

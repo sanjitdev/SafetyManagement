@@ -18,12 +18,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
-import { ApiError, requireRole } from '@/lib/auth/guards';
+import { db, getActiveSession } from '@/lib/db-switch';
+import { ApiError, isWithinScope, requireRole } from '@/lib/auth/guards';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
+import { paginateByKeyCursor } from '@/lib/platform/cursor';
 
 const QuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -39,6 +41,7 @@ export async function GET(req: NextRequest) {
 
   const parsed = QuerySchema.safeParse({
     limit: req.nextUrl.searchParams.get('limit') ?? undefined,
+    cursor: req.nextUrl.searchParams.get('cursor') ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  const { limit } = parsed.data;
+  const { limit, cursor } = parsed.data;
 
   // Pull all pending flags in the dispatcher's city, then
   // filter by ward in code (the dev store's findMany surface
@@ -60,53 +63,53 @@ export async function GET(req: NextRequest) {
     where: { cityId: session!.cityId, status: 'pending' },
     orderBy: { flaggedAt: 'asc' },
   });
-  const filtered = candidates
-    .filter((f) => !session!.wardId || f.wardId === session!.wardId)
-    // Department dimension — mirrors `requireScope`: a flag whose
-    // category has NO department (e.g. "Other") is not
-    // department-scoped, so it stays visible to every dispatcher in
-    // the ward. A flag whose department IS set is visible only to a
-    // dispatcher bound to that department (or to a dispatcher with no
-    // department binding at all, which is not department-scoped).
-    .filter(
-      (f) =>
-        !session!.departmentId ||
-        f.departmentId === null ||
-        f.departmentId === session!.departmentId,
-    )
-    .slice(0, limit);
-
-  const flags = await Promise.all(
-    filtered.map(async (f) => {
-      const ticketWithTrail = await getTicketWithTrail(f.ticketId);
-      const originalWithTrail = await getTicketWithTrail(f.originalTicketId);
-      return {
-        id: f.id,
-        cityId: f.cityId,
-        wardId: f.wardId,
-        departmentId: f.departmentId,
-        citizenReason: f.citizenReason,
-        flaggedAt: f.flaggedAt,
-        status: f.status,
-        ticket: ticketWithTrail
-          ? serializeTicketForRole(
-              ticketWithTrail,
-              ticketWithTrail.trail,
-              session!.role,
-              'bn',
-            )
-          : null,
-        originalTicket: originalWithTrail
-          ? serializeTicketForRole(
-              originalWithTrail,
-              originalWithTrail.trail,
-              session!.role,
-              'bn',
-            )
-          : null,
-      };
-    }),
+  const scoped = candidates.filter((f) =>
+    isWithinScope(session!, f.wardId, f.departmentId),
   );
+  const { items: paged, nextCursor } = paginateByKeyCursor({
+    rows: scoped,
+    cursor,
+    limit,
+    direction: 'asc',
+    getTs: (f) => f.flaggedAt,
+    getId: (f) => f.id,
+  });
 
-  return NextResponse.json({ flags });
+  const ticketIds = [
+    ...new Set(paged.flatMap((f) => [f.ticketId, f.originalTicketId])),
+  ];
+  const withTrails = await db.ticket.findManyWithTrails(ticketIds);
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+
+  const flags = paged.map((f) => {
+    const ticketWithTrail = withTrailById.get(f.ticketId);
+    const originalWithTrail = withTrailById.get(f.originalTicketId);
+    return {
+      id: f.id,
+      cityId: f.cityId,
+      wardId: f.wardId,
+      departmentId: f.departmentId,
+      citizenReason: f.citizenReason,
+      flaggedAt: f.flaggedAt,
+      status: f.status,
+      ticket: ticketWithTrail
+        ? serializeTicketForRole(
+            ticketWithTrail,
+            ticketWithTrail.trail,
+            session!.role,
+            'bn',
+          )
+        : null,
+      originalTicket: originalWithTrail
+        ? serializeTicketForRole(
+            originalWithTrail,
+            originalWithTrail.trail,
+            session!.role,
+            'bn',
+          )
+        : null,
+    };
+  });
+
+  return NextResponse.json({ flags, nextCursor });
 }

@@ -79,6 +79,41 @@ export function requireSameCity(
  * (pinned by `tests/unit/dispatcher-scope.test.ts` and
  * `tests/unit/crew-scope.test.ts`).
  */
+export function isDepartmentWithinScope(
+  sessionDepartmentId: string | null,
+  departmentId: string | null,
+): boolean {
+  // - ticket has no department  → not department-scoped → allowed
+  // - session has no department → not department-scoped → allowed
+  // - both have one and they match → allowed
+  // - both have one and they differ → denied
+  if (departmentId === null || sessionDepartmentId === null) {
+    return true;
+  }
+  return departmentId === sessionDepartmentId;
+}
+
+/**
+ * Predicate form of `requireScope` for list routes.
+ *
+ * Admins pass unconditionally; citizens never pass. For dispatchers
+ * and crew, a null `session.wardId` means city-wide on the ward
+ * axis, and department matching follows `isDepartmentWithinScope`.
+ * Ward is checked before department to match `requireScope`.
+ */
+export function isWithinScope(
+  session: SessionContext,
+  wardId: string | null,
+  departmentId: string | null,
+): boolean {
+  if (session.role === 'admin') return true;
+  if (session.role === 'citizen') return false;
+  if (session.wardId !== null && wardId !== session.wardId) {
+    return false;
+  }
+  return isDepartmentWithinScope(session.departmentId, departmentId);
+}
+
 export function requireScope(
   session: SessionContext,
   wardId: string | null,
@@ -91,18 +126,7 @@ export function requireScope(
   if (wardId !== session.wardId) {
     throw new ApiError(403, 'cross_ward_access_denied');
   }
-  // Department dimension. `departmentId` is the TICKET's category
-  // department; `session.departmentId` is the session's binding.
-  //
-  // - ticket has no department  → not department-scoped → allowed
-  // - session has no department → not department-scoped → allowed
-  // - both have one and they match → allowed
-  // - both have one and they differ → denied
-  if (
-    departmentId !== null &&
-    session.departmentId !== null &&
-    departmentId !== session.departmentId
-  ) {
+  if (!isDepartmentWithinScope(session.departmentId, departmentId)) {
     throw new ApiError(403, 'cross_department_access_denied');
   }
 }

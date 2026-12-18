@@ -17,15 +17,17 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
+import { db, getActiveSession } from '@/lib/db-switch';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import { buildActorRoleMap } from '@/lib/identity/actor-role-map';
+import { paginateByKeyCursor } from '@/lib/platform/cursor';
 
 const ActivityInput = z.object({
   status: z
     .enum(['submitted', 'routed', 'in_progress', 'resolved', 'closed', 'cancelled'])
     .optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().min(1).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -44,6 +46,7 @@ export async function GET(req: NextRequest) {
   const parsed = ActivityInput.safeParse({
     status: url.searchParams.get('status') ?? undefined,
     limit: url.searchParams.get('limit') ?? undefined,
+    cursor: url.searchParams.get('cursor') ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -51,7 +54,7 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  const { status, limit } = parsed.data;
+  const { status, limit, cursor } = parsed.data;
 
   const tickets = await db.ticket.findMany({
     where: {
@@ -59,31 +62,35 @@ export async function GET(req: NextRequest) {
       ...(status ? { status: { in: [status] } } : {}),
     },
     orderBy: { createdAt: 'desc' },
-    take: limit,
   });
 
-  const out = await Promise.all(
-    tickets.map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      if (!withTrail) {
-        return serializeTicketForRole(
-          t as never,
-          [],
-          session.role,
-          'bn',
-        );
-      }
-      const actorRoles = await buildActorRoleMap(
-        withTrail.trail.map((e) => e.actorId),
-      );
-      return serializeTicketForRole(
-        withTrail,
-        withTrail.trail,
-        session.role,
-        'bn',
-        actorRoles,
-      );
-    }),
-  );
-  return NextResponse.json({ tickets: out });
+  const { items: paged, nextCursor } = paginateByKeyCursor({
+    rows: tickets,
+    cursor,
+    limit,
+    direction: 'desc',
+    getTs: (t) => t.createdAt,
+    getId: (t) => t.id,
+  });
+
+  const withTrails = await db.ticket.findManyWithTrails(paged.map((t) => t.id));
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+  const allActorIds = withTrails.flatMap((wt) => wt.trail.map((e) => e.actorId));
+  const actorRoles =
+    allActorIds.length > 0 ? await buildActorRoleMap(allActorIds) : {};
+
+  const out = paged.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    if (!withTrail) {
+      return serializeTicketForRole(t as never, [], session.role, 'bn');
+    }
+    return serializeTicketForRole(
+      withTrail,
+      withTrail.trail,
+      session.role,
+      'bn',
+      actorRoles,
+    );
+  });
+  return NextResponse.json({ tickets: out, nextCursor });
 }

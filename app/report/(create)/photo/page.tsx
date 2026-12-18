@@ -57,7 +57,7 @@ import {
   base64PayloadFromDataUrl,
   downscalePhotoFile,
 } from '@/lib/photo/downscale';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { ReportFlowSkeleton } from '@/components/ui/Skeleton';
 

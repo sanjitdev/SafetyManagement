@@ -18,8 +18,6 @@ import {
   ALL_THEME_CLASSES,
   APPEARANCE_STORAGE_KEY,
   APPEARANCE_DEFAULT,
-  isAppearance,
-  resolveAppearance,
   THEME_CLASS,
 } from '@/lib/theme/appearance';
 

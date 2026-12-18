@@ -40,7 +40,6 @@ import { waitForHydrated } from './helpers/hydration';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const VIEWPORT = { width: 390, height: 844 };
-const CREW_USER_ID = 'user_crew_rashid';
 const ROUTED_TICKET_ID = 'ticket_seed_routed_1';
 // Tiny 1×1 PNG (transparent), base64-encoded. The route
 // accepts any URL that passes `z.string().url()`, so a

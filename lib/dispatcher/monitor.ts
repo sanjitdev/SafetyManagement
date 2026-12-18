@@ -38,6 +38,7 @@ import { writeAudit } from '@/lib/platform/audit';
 import { buildActorRoleMap } from '@/lib/identity/actor-role-map';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import { lastDisplayablePhotoUrl } from '@/lib/format/photo-url';
+import { paginateByKeyCursor } from '@/lib/platform/cursor';
 import type { SessionContext } from '@/lib/auth/session';
 
 /** The statuses a dispatcher "watches" on the monitor surface. */
@@ -178,6 +179,7 @@ export interface ListMonitorInput {
   session: SessionContext;
   filter?: MonitorFilter;
   limit?: number;
+  cursor?: string;
 }
 
 /** The monitor read result. */
@@ -186,6 +188,7 @@ export interface ListMonitorResult {
   charts: MonitorCharts;
   /** ISO timestamp of when the list was produced. */
   generatedAt: string;
+  nextCursor: string | null;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -214,11 +217,14 @@ function toIso(value: string | Date): string {
  * Returns 0 for equal timestamps so the sort is stable-ish.
  */
 export function compareByUpdatedAtDesc(
-  a: { updatedAt: string },
-  b: { updatedAt: string },
+  a: { updatedAt: string; id?: string },
+  b: { updatedAt: string; id?: string },
 ): number {
-  if (a.updatedAt === b.updatedAt) return 0;
-  return a.updatedAt < b.updatedAt ? 1 : -1;
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+  if (a.id !== undefined && b.id !== undefined && a.id !== b.id) {
+    return a.id < b.id ? 1 : -1;
+  }
+  return 0;
 }
 
 /**
@@ -466,60 +472,63 @@ export async function listMonitorTickets(
     if (row) crewNames[row.id] = row.name;
   }
 
-  const watched: WatchedTicket[] = await Promise.all(
-    wardTickets.map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      if (!withTrail) {
-        return {
-          id: t.id,
-          cityId: t.cityId,
-          wardId: t.wardId,
-          categoryId: t.categoryId,
-          categoryName: null,
-          categoryNameBn: null,
-          status: t.status,
-          assignedCrewId: t.assignedCrewId,
-          createdAt: toIso(t.createdAt),
-          updatedAt: toIso(t.updatedAt),
-          wardName: null,
-          photoUrls: [] as string[],
-          trail: [] as WatchedTicket['trail'],
-        };
-      }
-      const actorRoles = await buildActorRoleMap(
-        withTrail.trail.map((e) => e.actorId),
-      );
-      const serialized = serializeTicketForRole(
-        withTrail,
-        withTrail.trail,
-        session.role,
-        'bn',
-        actorRoles,
-      );
-      return {
-        id: serialized.id,
-        cityId: serialized.cityId,
-        wardId: serialized.wardId,
-        categoryId: serialized.categoryId,
-        categoryName: serialized.categoryName ?? null,
-        categoryNameBn: serialized.categoryNameBn ?? null,
-        status: serialized.status,
-        assignedCrewId: serialized.assignedCrewId,
-        createdAt: serialized.createdAt,
-        updatedAt: toIso(withTrail.updatedAt),
-        wardName: serialized.wardName,
-        photoUrls: serialized.photoUrls,
-        trail: serialized.trail.map((e) => ({
-          toStatus: e.toStatus,
-          actorId: e.actorId,
-          actorName: e.actorName,
-          actorRole: e.actorRole,
-          note: e.note,
-          timestamp: e.timestamp,
-        })),
-      };
-    }),
+  const withTrails = await db.ticket.findManyWithTrails(
+    wardTickets.map((t) => t.id),
   );
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+  const allActorIds = withTrails.flatMap((wt) => wt.trail.map((e) => e.actorId));
+  const actorRoles =
+    allActorIds.length > 0 ? await buildActorRoleMap(allActorIds) : {};
+
+  const watched: WatchedTicket[] = wardTickets.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    if (!withTrail) {
+      return {
+        id: t.id,
+        cityId: t.cityId,
+        wardId: t.wardId,
+        categoryId: t.categoryId,
+        categoryName: null,
+        categoryNameBn: null,
+        status: t.status,
+        assignedCrewId: t.assignedCrewId,
+        createdAt: toIso(t.createdAt),
+        updatedAt: toIso(t.updatedAt),
+        wardName: null,
+        photoUrls: [] as string[],
+        trail: [] as WatchedTicket['trail'],
+      };
+    }
+    const serialized = serializeTicketForRole(
+      withTrail,
+      withTrail.trail,
+      session.role,
+      'bn',
+      actorRoles,
+    );
+    return {
+      id: serialized.id,
+      cityId: serialized.cityId,
+      wardId: serialized.wardId,
+      categoryId: serialized.categoryId,
+      categoryName: serialized.categoryName ?? null,
+      categoryNameBn: serialized.categoryNameBn ?? null,
+      status: serialized.status,
+      assignedCrewId: serialized.assignedCrewId,
+      createdAt: serialized.createdAt,
+      updatedAt: toIso(withTrail.updatedAt),
+      wardName: serialized.wardName,
+      photoUrls: serialized.photoUrls,
+      trail: serialized.trail.map((e) => ({
+        toStatus: e.toStatus,
+        actorId: e.actorId,
+        actorName: e.actorName,
+        actorRole: e.actorRole,
+        note: e.note,
+        timestamp: e.timestamp,
+      })),
+    };
+  });
 
   const rows = buildMonitorRows(watched);
 
@@ -534,10 +543,20 @@ export async function listMonitorTickets(
         ? rows.filter((r) => !!r.assignedCrewId)
         : rows;
 
+  const { items: pagedRows, nextCursor } = paginateByKeyCursor({
+    rows: filteredRows,
+    cursor: input.cursor,
+    limit,
+    direction: 'desc',
+    getTs: (r) => r.updatedAt,
+    getId: (r) => r.id,
+  });
+
   return {
-    rows: filteredRows.slice(0, limit),
+    rows: pagedRows,
     charts: buildMonitorCharts(watched, { crewNames }),
     generatedAt: new Date().toISOString(),
+    nextCursor,
   };
 }
 

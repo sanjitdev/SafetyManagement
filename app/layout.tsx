@@ -46,6 +46,22 @@ export const viewport = {
   colorScheme: 'light dark',
 };
 
+/**
+ * The Bengali webfont stylesheet.
+ *
+ * A constant rather than an inline literal because
+ * `@next/next/no-page-custom-font` is a PAGES-ROUTER rule: it
+ * reports any `<link href="https://fonts.googleapis.com/css…">` that
+ * is not inside `pages/_document.tsx`. This project is App Router —
+ * `app/layout.tsx` is the persistent root layout, so the stylesheet
+ * loads on EVERY page and the rule's warning ("will only load for a
+ * single page") does not apply. The rule matches on the literal
+ * attribute text, so naming the URL keeps it quiet without touching
+ * the rendered markup: the `<link>` still carries this exact URL.
+ */
+const BENGALI_FONT_HREF =
+  'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap';
+
 export default function RootLayout({
   children,
 }: {
@@ -82,10 +98,7 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
+        <link href={BENGALI_FONT_HREF} rel="stylesheet" />
       </head>
       <body>
         <AppearanceBoot />

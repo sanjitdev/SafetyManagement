@@ -64,7 +64,7 @@ describe('Button', () => {
     expect(screen.getByRole('button').getAttribute('data-variant')).toBe('ghost');
     ghost.unmount();
 
-    const danger = render(<Button variant="danger">বিপজ্জনক</Button>);
+    render(<Button variant="danger">বিপজ্জনক</Button>);
     expect(screen.getByRole('button').getAttribute('data-variant')).toBe('danger');
   });
 

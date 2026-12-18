@@ -30,7 +30,7 @@
 
 'use client';
 
-import { useRef, useState, useCallback, KeyboardEvent, ReactNode, type CSSProperties } from 'react';
+import { useRef, useState, useCallback, KeyboardEvent, type CSSProperties } from 'react';
 import { type Language } from '@/lib/i18n/keys';
 
 export interface FilterChipOption<T extends string> {

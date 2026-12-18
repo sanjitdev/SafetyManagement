@@ -45,56 +45,65 @@ const VIEWPORT = { width: 1440, height: 900 };
 /**
  * The MapLibre instance, reached through the React fiber tree.
  *
- * This body is INJECTED into the page via `page.evaluate`, so it
- * must be self-contained: no closure over anything outside the
+ * This body is INJECTED into the page — via `page.evaluate` for the
+ * assertions and via `page.waitForFunction` for the polling wait —
+ * so it must be self-contained: no closure over anything outside the
  * function. It is the same walk `tests/08-report-location-map-light.spec.ts`
  * uses, generalised over the map container's test id.
+ *
+ * WHY IT IS A STRING AND NOT A FUNCTION
+ * -------------------------------------
+ * The polling wait needs to run the walk INSIDE `waitForFunction`,
+ * and `page.waitForFunction` serialises its callback — it cannot
+ * close over a module-scope function. The usual workaround is to
+ * pass the function's source text and rebuild it in the page.
+ *
+ * If the source text came from `SomeFn.toString()`, the text would
+ * be whatever the COMPILER emitted — which today strips the type
+ * annotations, but would silently become invalid JavaScript the day
+ * the function used a syntax the compiler preserves. That failure
+ * would surface as an opaque `new Function` error inside the page,
+ * far from the cause.
+ *
+ * So the walk is authored as a plain-JavaScript STRING, and the
+ * typed local function is built FROM that string. One source of
+ * truth, and the injected text is plain JS by construction rather
+ * than by accident.
  */
-const FIND_MAP_IN_PAGE = (testId: string) => {
-  const el = document.querySelector(`[data-testid="${testId}"]`);
+const FIND_MAP_SOURCE = `
+function findCityfixMap(testId) {
+  var el = document.querySelector('[data-testid="' + testId + '"]');
   if (!el) return null;
-  const fiberKey = Object.keys(el).find((k) => k.startsWith('__reactFiber'));
+  var fiberKey = Object.keys(el).find(function (k) {
+    return k.indexOf('__reactFiber') === 0;
+  });
   if (!fiberKey) return null;
-  const root = (el as unknown as Record<string, unknown>)[fiberKey];
-  type MapLike = {
-    getLayoutProperty?: (id: string, prop: string) => unknown;
-    getSource?: (id: string) => unknown;
-    queryRenderedFeatures?: (layerId: string) => unknown[];
-    getCanvas?: () => { width: number; height: number };
-  };
-  type Hook = { memoizedState?: unknown; next?: Hook };
-  const found: { map: MapLike | null } = { map: null };
-  const seen = new Set<unknown>();
-  let hops = 0;
-  const visit = (node: unknown): boolean => {
+  var root = el[fiberKey];
+  var found = { map: null };
+  var seen = new Set();
+  var hops = 0;
+  function visit(node) {
     if (!node || found.map || hops > 400) return false;
     hops += 1;
     if (seen.has(node)) return false;
     seen.add(node);
-    const f = node as {
-      stateNode?: MapLike;
-      memoizedState?: Hook;
-      return?: unknown;
-      child?: unknown;
-      sibling?: unknown;
-    };
+    var f = node;
     if (f.stateNode && typeof f.stateNode.getLayoutProperty === 'function') {
       found.map = f.stateNode;
       return true;
     }
-    let hook: Hook | undefined = f.memoizedState;
-    let guard = 0;
+    var hook = f.memoizedState;
+    var guard = 0;
     while (hook && guard < 60) {
-      const value = hook.memoizedState;
+      var value = hook.memoizedState;
       if (value && typeof value === 'object') {
-        const current = (value as { current?: unknown }).current;
+        var current = value.current;
         if (
           current &&
           typeof current === 'object' &&
-          typeof (current as { getLayoutProperty?: unknown }).getLayoutProperty ===
-            'function'
+          typeof current.getLayoutProperty === 'function'
         ) {
-          found.map = current as MapLike;
+          found.map = current;
           return true;
         }
       }
@@ -102,13 +111,14 @@ const FIND_MAP_IN_PAGE = (testId: string) => {
       guard += 1;
     }
     return visit(f.return) || visit(f.child) || visit(f.sibling);
-  };
+  }
   visit(root);
-  const map = found.map;
+  var map = found.map;
   if (!map || typeof map.getLayoutProperty !== 'function') return null;
-  (window as unknown as { __cityfixMap?: unknown }).__cityfixMap = map;
+  window.__cityfixMap = map;
   return map;
-};
+}
+`;
 
 async function devLogin(
   ctx: APIRequestContext,
@@ -150,39 +160,115 @@ async function forceLightTheme(page: Page) {
  *      text-field that produced no glyphs).
  */
 async function expectWardMosaic(page: Page, testId: string) {
-  const map = await page.evaluate(FIND_MAP_IN_PAGE, testId);
+  // Re-walk the fiber tree for the CURRENT instance. The map can be
+  // REPLACED when React re-renders (the crew dashboard re-renders
+  // when its tickets land), so a map captured earlier in the test
+  // may no longer be the one on screen.
+  //
+  // The walk is rebuilt from `FIND_MAP_SOURCE` inside the page —
+  // `page.evaluate` serialises its callback, so it cannot close
+  // over the module-scope source string.
+  const map = await page.evaluate(
+    ({ id, source }) => {
+      // eslint-disable-next-line no-new-func
+      const find = new Function(`${source}; return findCityfixMap;`)() as (
+        testId: string,
+      ) => unknown;
+      return find(id) ? true : null;
+    },
+    { id: testId, source: FIND_MAP_SOURCE },
+  );
   expect(map, `expected to reach the MapLibre instance for ${testId}`).not.toBeNull();
 
-  const report = await page.evaluate(() => {
-    const map = (window as unknown as {
-      __cityfixMap?: {
-        getSource?: (id: string) => unknown;
-        queryRenderedFeatures?: (opts: { layers: string[] }) => unknown[];
-        getCanvas?: () => { width: number; height: number };
-      };
-    }).__cityfixMap;
-    if (!map) return null;
+  // Wait for MapLibre to have actually DRAWN the wards.
+  //
+  // A source holding features is NOT the same as the layers having
+  // rendered: `queryRenderedFeatures` reports what is in the
+  // current viewport right now, and the first frames after the
+  // geojson lands can be empty while the style is still settling.
+  // Sampling once produced a flaky failure — the CI screenshot
+  // showed the ward mosaic painted correctly while the assertion
+  // read 0.
+  //
+  // So the report is taken by a POLLING wait that returns once both
+  // the boundaries and the ward-number discs have drawn. The final
+  // sample is what the assertions below read.
+  const report = await page.evaluate(
+    ({ id, source: src }) => {
+      // eslint-disable-next-line no-new-func
+      const find = new Function(`${src}; return findCityfixMap;`)() as (
+        testId: string,
+      ) => unknown;
 
-    const source = map.getSource?.('ward-boundaries') as
-      | { _data?: { features?: unknown[] } }
-      | undefined;
-    const featureCount = source?._data?.features?.length ?? 0;
+      return new Promise<{
+        featureCount: number;
+        renderedBoundaries: number;
+        renderedLabels: number;
+        canvasWidth: number;
+        canvasHeight: number;
+      } | null>((resolve) => {
+        const deadline = Date.now() + 20_000;
+        const tick = () => {
+          // Re-walk each tick: the map instance is replaced when
+          // React re-renders, and a stale instance would never
+          // report the render.
+          find(id);
+          const map = (window as unknown as {
+            __cityfixMap?: {
+              getSource?: (sid: string) => unknown;
+              queryRenderedFeatures?: (opts: { layers: string[] }) => unknown[];
+              getCanvas?: () => { width: number; height: number };
+            };
+          }).__cityfixMap;
+          if (!map) {
+            if (Date.now() > deadline) return resolve(null);
+            return setTimeout(tick, 100);
+          }
 
-    const renderedBoundaries =
-      map.queryRenderedFeatures?.({ layers: ['ward-boundaries-line'] })?.length ?? 0;
-    const renderedLabels =
-      map.queryRenderedFeatures?.({ layers: ['ward-labels-label-disc'] })?.length ?? 0;
+          const source = map.getSource?.('ward-boundaries') as
+            | { _data?: { features?: unknown[] } }
+            | undefined;
+          const featureCount = source?._data?.features?.length ?? 0;
+          const renderedBoundaries =
+            map.queryRenderedFeatures?.({ layers: ['ward-boundaries-line'] })
+              ?.length ?? 0;
+          const renderedLabels =
+            map.queryRenderedFeatures?.({ layers: ['ward-labels-label-disc'] })
+              ?.length ?? 0;
+          const canvas = map.getCanvas?.();
 
-    const canvas = map.getCanvas?.();
-
-    return {
-      featureCount,
-      renderedBoundaries,
-      renderedLabels,
-      canvasWidth: canvas?.width ?? 0,
-      canvasHeight: canvas?.height ?? 0,
-    };
-  });
+          if (
+            renderedBoundaries > 0 &&
+            renderedLabels > 0 &&
+            featureCount > 0
+          ) {
+            return resolve({
+              featureCount,
+              renderedBoundaries,
+              renderedLabels,
+              canvasWidth: canvas?.width ?? 0,
+              canvasHeight: canvas?.height ?? 0,
+            });
+          }
+          if (Date.now() > deadline) {
+            // Timed out — resolve with the last sample so the
+            // assertions report WHICH part was zero, rather than
+            // a bare timeout with no numbers.
+            return resolve({
+              featureCount,
+              renderedBoundaries,
+              renderedLabels,
+              canvasWidth: canvas?.width ?? 0,
+              canvasHeight: canvas?.height ?? 0,
+            });
+          }
+          setTimeout(tick, 100);
+        };
+        tick();
+      });
+    },
+    { id: testId, source: FIND_MAP_SOURCE },
+  );
 
   expect(report, 'expected the map instance to be published on window').not.toBeNull();
   const r = report!;
@@ -236,39 +322,53 @@ test.describe('Staff maps draw the city ward mosaic', () => {
    * geojson fetch resolves AFTER that — so the layers are created
    * empty and filled in when the data arrives. Waiting for the
    * map container is not enough; the SOURCE must have features.
+   *
+   * WHY THE FIBER WALK IS REPEATED ON EVERY POLL
+   * ---------------------------------------------
+   * `/crew` mounts the map CONDITIONALLY:
+   *
+   *   {mapPins.length > 0 ? <CityActivityMap …/> : <div className="crew-map-loading" />}
+   *
+   * so the map component does not exist until the crew's tickets
+   * have loaded. A walk that runs ONCE can therefore land on the
+   * placeholder fiber — publishing no map at all — and the poll
+   * that follows would then wait on a frozen (or absent) instance
+   * until it times out, even though the ward mosaic was drawn
+   * correctly on screen the whole time.
+   *
+   * Re-walking on each poll makes the wait tolerant of that: the
+   * walk finds whichever instance is CURRENT, and the poll only
+   * succeeds once the live one holds ward features. The walk is
+   * cheap (it is a bounded tree traversal) and the poll interval
+   * is 100ms, so the cost is negligible.
    */
   async function waitForWardData(page: Page, testId: string) {
-    // Walk the fiber tree FIRST — that is what publishes the map
-    // instance on `window`. Waiting on `window.__cityfixMap` before
-    // walking it would be a chicken-and-egg deadlock.
-    await page.waitForFunction(
-      (id) => {
-        const el = document.querySelector(`[data-testid="${id}"]`);
-        if (!el) return false;
-        return Object.keys(el).some((k) => k.startsWith('__reactFiber'));
-      },
-      testId,
-      { timeout: 20_000 },
-    );
-    await page.evaluate(FIND_MAP_IN_PAGE, testId);
+    // Wait for the CONTAINER to exist and be fiber-attached first —
+    // without a container there is nothing to walk.
+    await page.waitForSelector(`[data-testid="${testId}"]`, { timeout: 20_000 });
 
-    // Now poll the SOURCE. The ward layers are created on the map's
-    // `load` event, and the geojson fetch resolves AFTER that — so
-    // the layers are created empty and filled in when the data
-    // arrives. Waiting for the map container is not enough; the
-    // source must hold features.
+    // Now poll, re-walking the fiber tree on each attempt, until the
+    // LIVE map instance holds ward features.
     await page.waitForFunction(
-      () => {
-        const map = (window as unknown as {
-          __cityfixMap?: { getSource?: (id: string) => unknown };
-        }).__cityfixMap;
-        const source = map?.getSource?.('ward-boundaries') as
+      ({ id, source }) => {
+        // The walk is rebuilt from source text because
+        // `page.waitForFunction` serialises its callback and cannot
+        // close over the module-scope `FIND_MAP_SOURCE`.
+        // eslint-disable-next-line no-new-func
+        const find = new Function(`${source}; return findCityfixMap;`)() as (
+          testId: string,
+        ) => unknown;
+        const map = find(id) as
+          | { getSource?: (sid: string) => unknown }
+          | null;
+        if (!map || typeof map.getSource !== 'function') return false;
+        const wardSource = map.getSource('ward-boundaries') as
           | { _data?: { features?: unknown[] } }
           | undefined;
-        return (source?._data?.features?.length ?? 0) > 0;
+        return (wardSource?._data?.features?.length ?? 0) > 0;
       },
-      undefined,
-      { timeout: 20_000 },
+      { id: testId, source: FIND_MAP_SOURCE },
+      { timeout: 30_000, polling: 100 },
     );
   }
 

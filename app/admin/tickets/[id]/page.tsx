@@ -65,7 +65,7 @@ export default function AdminTicketDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
 
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();

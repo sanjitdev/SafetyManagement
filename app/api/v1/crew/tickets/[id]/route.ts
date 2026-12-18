@@ -22,7 +22,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
+import { getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
 import { ApiError, requireRole, requireSameCity, requireScope } from '@/lib/auth/guards';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import { buildActorRoleMap } from '@/lib/identity/actor-role-map';

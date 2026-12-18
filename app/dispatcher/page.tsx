@@ -43,6 +43,7 @@ import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
 import { firstDisplayablePhotoUrl, thumbnailBackground } from '@/lib/format/photo-url';
 import { formatWeekday } from '@/lib/format/datetime';
+import { nowMs } from '@/lib/format/clock';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { PriorityPill } from '@/components/ui/PriorityPill';
@@ -118,7 +119,7 @@ interface QueueTicket {
 }
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) {
     return lang === 'bn' ? 'এইমাত্র' : 'just now';
@@ -196,7 +197,7 @@ function scopeLabel(
 }
 
 export default function DispatcherPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [scope, setScope] = useState<{
     wardName?: string | null;
@@ -505,15 +506,6 @@ export default function DispatcherPage() {
   const statusCount = (statuses: TicketStatus[]) => performance?.statusBreakdown
     .filter((row) => statuses.includes(row.status as TicketStatus))
     .reduce((sum, row) => sum + row.count, 0) ?? 0;
-  const statusTrend = (statuses: TicketStatus[]) => {
-    const days = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - (6 - index));
-      return date.toDateString();
-    });
-    return days.map((day) => activityTickets.filter((ticket) => statuses.includes(ticket.status) && new Date(ticket.createdAt).toDateString() === day).length);
-  };
   const dashboardPins: CityActivityPin[] = activityTickets.slice(0, 500).map((ticket) => ({ id: ticket.id, lat: ticket.locationLat, lng: ticket.locationLng, status: ticket.status as CityActivityStatus }));
 
   /**

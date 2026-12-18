@@ -83,7 +83,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getTicketWithTrail, getActiveSession } from '@/lib/db-switch';
+import { db, getActiveSession } from '@/lib/db-switch';
 import { serializeTicketForPublic } from '@/lib/serializers/ticket';
 
 const PublicActivityInput = z.object({
@@ -867,15 +867,15 @@ export async function GET(req: NextRequest) {
   //
   // A per-ticket hydration failure must not take down the whole feed
   // — fall back to the un-hydrated row for that one ticket.
-  const out = await Promise.all(
-    tickets.map(async (t) => {
-      try {
-        const withTrail = await getTicketWithTrail(t.id);
-        return serializeTicketForPublic((withTrail ?? t) as never);
-      } catch {
-        return serializeTicketForPublic(t as never);
-      }
-    }),
+  let withTrailById = new Map<string, Awaited<ReturnType<typeof db.ticket.findManyWithTrails>>[number]>();
+  try {
+    const withTrails = await db.ticket.findManyWithTrails(tickets.map((t) => t.id));
+    withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+  } catch {
+    // Fall back to the un-hydrated ticket rows if batch hydration fails.
+  }
+  const out = tickets.map((t) =>
+    serializeTicketForPublic((withTrailById.get(t.id) ?? t) as never),
   );
 
   return NextResponse.json({

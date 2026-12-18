@@ -55,8 +55,9 @@ import {
   useState,
 } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { t, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { useLanguage } from '@/components/useLanguage';
 import { ICONS } from '@/lib/ui/icon-map';
@@ -219,10 +220,9 @@ async function enqueuePhotoMutation(args: {
 }
 
 export default function CrewTicketPage() {
-  const router = useRouter();
   const params = useParams<{ id: string }>();
   const id = params?.id ?? '';
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();
@@ -761,7 +761,7 @@ export default function CrewTicketPage() {
               {
                 when: formatCachedAge(
                   cacheSnapshot.cachedAt,
-                  Date.now(),
+                  nowMs(),
                   lang,
                 ),
               },

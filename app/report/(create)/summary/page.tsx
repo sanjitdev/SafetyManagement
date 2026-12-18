@@ -26,17 +26,17 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ReportStepPrimary } from '@/components/ui/ReportStepPrimary';
 import { ReportStepAside } from '@/components/ui/ReportStepAside';
 import { Button, StatusPill, type StatusKey } from '@/components/ui';
 import { ICONS } from '@/lib/ui/icon-map';
-import { clearDraft, loadDraft, saveDraft } from '@/lib/report-draft';
+import { clearDraft, loadDraft } from '@/lib/report-draft';
 import { formatTimestamp } from '@/lib/format/datetime';
 import { thumbnailBackground } from '@/lib/format/photo-url';
 import { photoErrorKeyForCode } from '@/lib/photo/error-code';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { ReportFlowSkeleton } from '@/components/ui/Skeleton';
 
@@ -97,6 +97,19 @@ export default function SummaryPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // The language the mount effect reports a fetch failure in.
+  //
+  // The effect below must NOT depend on `LANG`: it fetches the
+  // dedup context, and re-running it on a language toggle would
+  // re-fetch the ticket for no reason. The ref carries the current
+  // language into the effect WITHOUT making it a dependency, so the
+  // failure message is translated in the reader's language — the
+  // same convention every other error path in this file follows.
+  const langRef = useRef(LANG);
+  useEffect(() => {
+    langRef.current = LANG;
+  }, [LANG]);
+
   useEffect(() => {
     const raw = sessionStorage.getItem('cityfix.reportDedup.v1');
     if (!raw) {
@@ -129,7 +142,7 @@ export default function SummaryPage() {
           });
         }
       } catch {
-        setError(t('report.summary.error_retry', null, LANG));
+        setError(t('report.summary.error_retry', null, langRef.current));
       } finally {
         setLoading(false);
       }

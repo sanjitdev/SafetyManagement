@@ -27,7 +27,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { nowMs } from '@/lib/format/clock';
 import { AdminPageSkeleton } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/components/useLanguage';
@@ -114,7 +114,7 @@ export default function AdminCityAdoptionPage() {
   const params = useParams<{ id: string }>();
   const pathname = usePathname();
   const cityId = params?.id ?? '';
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated, session } = useSession();
@@ -760,7 +760,6 @@ export default function AdminCityAdoptionPage() {
               >
                 {dash.wards.map((w, i) => {
                   const cols = 8;
-                  const rows = Math.ceil(dash.wards.length / cols);
                   const cell = 26;
                   const gap = 6;
                   const col = i % cols;

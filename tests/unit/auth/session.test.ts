@@ -105,7 +105,7 @@ describe('generateSessionId', () => {
 
 describe('createSession', () => {
   it('creates the session row and returns a cookie value', async () => {
-    const { sessionId, cookieValue, expiresAt } = await createSession({
+    const { sessionId, cookieValue } = await createSession({
       userId: DEV_CITIZEN_ID,
       cityId: DEV_CITY_ID,
       wardId: 'ward_14',

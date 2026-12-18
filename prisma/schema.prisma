@@ -182,6 +182,10 @@ model Category {
 
   @@unique([cityId, slug])
   @@index([cityId])
+  // A ticket's department comes from its CATEGORY, not from a
+  // hardcoded category id — so the category→department join runs on
+  // every list request. Migration `20261122120000_hot_path_indexes`.
+  @@index([departmentId])
 }
 
 // =====================================================================
@@ -248,6 +252,13 @@ model User {
   @@index([role])
   @@index([cityId, role])
   @@index([crewId])
+  // The dispatcher's crew picker reads `WHERE cityId = ? AND role =
+  // 'crew' AND wardId = ?` (lib/dispatcher/list-crew-for-ward.ts) and
+  // the department is the other scope column the API reads off a user
+  // row. Both were unindexed. Migration
+  // `20261122120000_hot_path_indexes`.
+  @@index([cityId, wardId])
+  @@index([cityId, departmentId])
 }
 
 model OtpCode {
@@ -403,6 +414,13 @@ model Ticket {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   resolvedAt      DateTime?
+  // Lifecycle timestamps (docs/CONCURRENCY_AND_ACCOUNTABILITY_AUDIT.md §B.4).
+  // Enable honest "time to route" and "time to acknowledge" KPIs and
+  // direct SLA window queries without scanning TicketTrailEntry.
+  routedAt        DateTime?
+  firstResponseAt DateTime?
+  assignedAt      DateTime?
+  startedAt       DateTime?
   // Optimistic-lock counter (2026-11-08). Every status transition
   // writes `WHERE id = ? AND version = <the version it read>` and
   // increments the counter. A writer whose guard no longer matches
@@ -460,6 +478,31 @@ model Ticket {
   @@index([reporterId])
   @@index([assignedCrewId])
   @@index([updatedAt])
+  // Hot-path compounds (migration `20261122120000_hot_path_indexes`).
+  //
+  // Every list route filters by city and sorts by createdAt:
+  //
+  //   WHERE cityId = ? AND status IN (...) ORDER BY createdAt
+  //
+  // The `Ticket_cityId_status_idx` above narrows the scan to the
+  // city's open tickets but carries no createdAt, so the ORDER BY
+  // still needs a sort. These compounds let Postgres deliver the
+  // rows already in order — one scan, no sort step.
+  //
+  // `status` is deliberately NOT in these compounds: Postgres cannot
+  // use an index to satisfy an `IN (...)` range on a middle column
+  // AND still deliver the ordering, so including it would push the
+  // sort back into memory. The existing `(cityId, status)` index
+  // narrows the candidate set; the compound carries the order.
+  @@index([cityId, createdAt])
+  // The citizen's own reports: `WHERE cityId = ? AND reporterId = ?`.
+  @@index([cityId, reporterId])
+  // The crew's assigned work: `WHERE cityId = ? AND assignedCrewId = ?`.
+  // The bare `@@index([assignedCrewId])` above has no city prefix, so
+  // a city-scoped query still walks every city's assignments.
+  @@index([cityId, assignedCrewId])
+  // The list category filter: `WHERE cityId = ? AND categoryId = ?`.
+  @@index([cityId, categoryId])
   // PLAT-REQ-004 spatial index surrogate: a compound on (cityId, locationLat, locationLng)
   // gives Postgres enough to use BRIN if we add one; for v1 we filter post-query in JS.
   @@index([cityId, locationLat, locationLng])
@@ -479,6 +522,12 @@ model TicketTrailEntry {
   actor  User   @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([ticketId, timestamp])
+  // The adoption dashboard derives "time to route" and "time to
+  // acknowledge" from the trail entries whose `toStatus` is 'routed'
+  // and 'in_progress' (lib/admin/adoption.ts). Filtering the trail by
+  // `toStatus` had no index. Migration
+  // `20261122120000_hot_path_indexes`.
+  @@index([toStatus])
 }
 
 // Photos attached to a ticket (Bolt 007-001).
@@ -533,6 +582,13 @@ model AuditEntry {
   // Append-only — no UPDATE/DELETE allowed at the API layer.
   @@index([entityType, entityId])
   @@index([actorId, timestamp])
+  // The audit dashboard's range query:
+  // `WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp DESC`
+  // (lib/admin/audit-query.ts → the `timestamp` column). The
+  // `actorId_timestamp` index above only serves the actor-scoped
+  // variant; the un-scoped range scan had none.
+  // Migration `20261122120000_hot_path_indexes`.
+  @@index([timestamp])
 }
 
 // =====================================================================

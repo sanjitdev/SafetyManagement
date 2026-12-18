@@ -32,6 +32,7 @@ import {
   slaStateFor,
   slaStateForResolved,
 } from '@/lib/dispatcher/sla-resolve';
+import { nowMs } from '@/lib/format/clock';
 
 const PatchInput = z.object({
   wardId: z.string().min(1).optional(),
@@ -111,7 +112,9 @@ export async function GET(
         inScope.categoryId,
         inScope.trail,
         slaPolicies,
-        Date.now(),
+        // The shared pinned clock — the SLA countdown is a rendered
+        // age, so it must agree with the ticket's own age label.
+        nowMs(),
       );
   return NextResponse.json({
     ticket: serializeTicketForRole(
@@ -178,6 +181,7 @@ export async function PATCH(
   // three writes in one save each guard against the version the
   // previous one produced.
   let expectedVersion = inScope.version ?? 0;
+  let firstResponseStamped = Boolean(inScope.firstResponseAt);
 
   /**
    * Write one field, guarded by the version this request believes
@@ -188,11 +192,15 @@ export async function PATCH(
     field: string,
     data: Record<string, unknown>,
   ): Promise<boolean> => {
+    const patch = firstResponseStamped
+      ? data
+      : { ...data, firstResponseAt: new Date().toISOString() };
     const count = await db.ticket.updateWhere({
       where: { id, version: expectedVersion },
-      data: { ...data, version: expectedVersion + 1 },
+      data: { ...patch, version: expectedVersion + 1 },
     });
     if (count === 0) return false;
+    firstResponseStamped = true;
     expectedVersion += 1;
     return true;
   };

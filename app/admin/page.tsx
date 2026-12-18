@@ -19,7 +19,7 @@ import { DHAKA_CENTER } from '@/lib/geo/constants';
 import { MAP_STATUS_COLORS } from '@/lib/ui/map-colors';
 import { t, type Language } from '@/lib/i18n/keys';
 import { formatDayLabel } from '@/lib/format/datetime';
-import { todayInProductZone } from '@/lib/format/clock';
+import { todayInProductZone, nowMs } from '@/lib/format/clock';
 import type { SerializedTicket } from '@/lib/serializers/ticket';
 
 const CityActivityMap = dynamic(() => import('@/components/CityActivityMap'), {
@@ -254,7 +254,7 @@ function ReportRow({ ticket, lang }: { ticket: SerializedTicket; lang: Language 
 }
 
 function formatAge(value: string, lang: Language) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000));
+  const minutes = Math.max(0, Math.floor((nowMs() - new Date(value).getTime()) / 60_000));
   const relative = new Intl.RelativeTimeFormat(lang === 'bn' ? 'bn-BD' : 'en', { numeric: 'auto', style: 'narrow' });
   if (minutes < 60) return relative.format(-minutes, 'minute');
   const hours = Math.floor(minutes / 60);
@@ -366,8 +366,13 @@ function AdminHomePageInner() {
     if (signedIn === true) void loadDashboard();
   }, [signedIn, loadDashboard]);
 
-  const tickets = dashboard?.tickets ?? [];
-  const previousTickets = dashboard?.previousTickets ?? [];
+  // The `?? []` fallback must be STABLE, or every render produces a
+  // new array and the two `useMemo`s below never memoize.
+  const tickets = useMemo(() => dashboard?.tickets ?? [], [dashboard]);
+  const previousTickets = useMemo(
+    () => dashboard?.previousTickets ?? [],
+    [dashboard],
+  );
   const metrics: MetricDefinition[] = [
     { key: 'total', color: 'var(--color-primary)', soft: 'var(--color-primary-soft)', icon: 'reports', current: countStatus(tickets, 'total'), previous: countStatus(previousTickets, 'total'), spark: trendFor(tickets, 'total', rangeDays) },
     { key: 'progress', color: 'var(--color-status-in-progress)', soft: 'var(--color-status-in-progress-soft)', icon: 'statusInProgress', current: countStatus(tickets, 'progress'), previous: countStatus(previousTickets, 'progress'), spark: trendFor(tickets, 'progress', rangeDays) },

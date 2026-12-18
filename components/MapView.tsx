@@ -157,7 +157,6 @@ function makeCirclePolygon(
   steps = 64,
 ): GeoJSON.Feature<GeoJSON.Polygon> {
   const coords: [number, number][] = [];
-  const earthR = 6_378_137; // metres
   const latRad = (centerLat * Math.PI) / 180;
   // 1° of latitude ≈ 111_320 m; 1° of longitude at
   // this latitude ≈ 111_320 * cos(latRad) m.

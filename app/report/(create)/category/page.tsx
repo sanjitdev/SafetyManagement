@@ -42,7 +42,7 @@ import { ReportStepBack } from '@/components/ui/ReportStepBack';
 import { Button, CategoryIcon } from '@/components/ui';
 import { ICONS } from '@/lib/ui/icon-map';
 import { loadDraft, saveDraft } from '@/lib/report-draft';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { ReportFlowSkeleton } from '@/components/ui/Skeleton';
 

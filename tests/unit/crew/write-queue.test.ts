@@ -218,7 +218,7 @@ function makeFakeIdb(): {
   const db = new FakeDatabase(data, names);
 
   const factory: IdbLike = {
-    open(name: string, version: number) {
+    open(_name: string, _version: number) {
       const request: {
         result: unknown;
         transaction: IdbTransactionLike | null;

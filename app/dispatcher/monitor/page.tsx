@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { SkeletonBlock, SkeletonStatus } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/components/useLanguage';
 import { useSession } from '@/components/SessionProvider';
@@ -43,7 +44,6 @@ import { TrendLine, CategoryBar, StatusDonut } from '@/components/ui/charts';
 import { STATUS_COLOR } from '@/lib/ui/status-tokens';
 import { categoryLabel, displayNameFor } from '@/lib/identity/display-name';
 import { thumbnailBackground } from '@/lib/format/photo-url';
-import { formatDuration } from '@/lib/format/duration';
 
 /** The spec's v1 polling cadence: every 5 seconds. */
 const POLL_INTERVAL_MS = 5_000;
@@ -117,7 +117,7 @@ interface MonitorResponse {
 
 /** Format a timestamp as a short "5 min ago" string. */
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return t('dispatcher.monitor.age.now', null, lang);
   if (minutes < 60) {
@@ -132,7 +132,7 @@ function formatAge(iso: string, lang: Language): string {
 }
 
 export default function DispatcherMonitorPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   // The shared session — one request for the whole page.
   const { authenticated } = useSession();
@@ -956,7 +956,6 @@ function ResponseSparkline({
   charts: MonitorCharts['response'];
   lang: Language;
 }) {
-  const hasData = charts.points.some((p) => p.samples > 0);
   return (
     <TrendLine
       title={t('dispatcher.monitor.chart.response.title', null, lang)}

@@ -43,10 +43,16 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, getActiveSession, getTicketWithTrail } from '@/lib/db-switch';
-import { requireRole, requireSameCity, ApiError } from '@/lib/auth/guards';
+import { db, getActiveSession } from '@/lib/db-switch';
+import {
+  requireRole,
+  requireSameCity,
+  isWithinScope,
+  ApiError,
+} from '@/lib/auth/guards';
 import { serializeTicketForRole } from '@/lib/serializers/ticket';
 import { buildActorRoleMap } from '@/lib/identity/actor-role-map';
+import { paginateByKeyCursor } from '@/lib/platform/cursor';
 
 const QuerySchema = z.object({
   status: z.enum(['routed', 'in_progress']).optional(),
@@ -67,6 +73,7 @@ const QuerySchema = z.object({
    * the history, not a slice of it.
    */
   scope: z.enum(['open', 'history']).optional(),
+  cursor: z.string().min(1).optional(),
   // The crew's `?cityId=` is NOT honoured; the session's
   // cityId is the only city the API reads. We accept the
   // query parameter so a typo returns a 400 instead of
@@ -99,6 +106,7 @@ export async function GET(req: NextRequest) {
     status: req.nextUrl.searchParams.get('status') ?? undefined,
     limit: req.nextUrl.searchParams.get('limit') ?? undefined,
     scope: req.nextUrl.searchParams.get('scope') ?? undefined,
+    cursor: req.nextUrl.searchParams.get('cursor') ?? undefined,
     cityId: req.nextUrl.searchParams.get('cityId') ?? undefined,
   });
   if (!parsed.success) {
@@ -107,7 +115,7 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  const { status, limit, scope } = parsed.data;
+  const { status, limit, scope, cursor } = parsed.data;
 
   // Status filter: by default both 'routed' and 'in_progress'
   // (the crew's actionable statuses).
@@ -158,52 +166,55 @@ export async function GET(req: NextRequest) {
   const categoryIds = [
     ...new Set(candidates.map((t) => t.categoryId)),
   ];
-  for (const categoryId of categoryIds) {
-    const category = await db.category.findUnique({ where: { id: categoryId } });
-    categoryDepartment.set(categoryId, category?.departmentId ?? null);
+  if (categoryIds.length > 0) {
+    const categories = await db.category.findMany({
+      where: { id: { in: categoryIds } },
+    });
+    for (const category of categories) {
+      categoryDepartment.set(category.id, category.departmentId ?? null);
+    }
   }
 
   const filtered = candidates.filter((t) => {
     if (t.assignedCrewId !== session!.userId) return false;
-    if (session!.wardId && t.wardId !== session!.wardId) return false;
-    if (session!.departmentId) {
-      const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
-      // A category with no department (e.g. "Other") is not
-      // department-scoped, so it stays visible to every crew.
-      if (ticketDepartment && ticketDepartment !== session!.departmentId) {
-        return false;
-      }
-    }
-    return true;
+    const ticketDepartment = categoryDepartment.get(t.categoryId) ?? null;
+    return isWithinScope(session!, t.wardId, ticketDepartment);
   });
 
-  const tickets = await Promise.all(
-    filtered.slice(0, limit).map(async (t) => {
-      const withTrail = await getTicketWithTrail(t.id);
-      if (!withTrail) {
-        return serializeTicketForRole(
-          t as never,
-          [],
-          session!.role,
-          'bn',
-          {},
-        );
-      }
-      // Intent 008 / Bolt 008-002 — Story 002: enrich
-      // the trail with the actor's role so the client
-      // can render the display name.
-      const actorRoles = await buildActorRoleMap(
-        withTrail.trail.map((e) => e.actorId),
-      );
+  const { items: paged, nextCursor } = paginateByKeyCursor({
+    rows: filtered,
+    cursor,
+    limit,
+    direction: historyScope ? 'desc' : 'asc',
+    getTs: (t) => t.createdAt,
+    getId: (t) => t.id,
+  });
+
+  const withTrails = await db.ticket.findManyWithTrails(paged.map((t) => t.id));
+  const withTrailById = new Map(withTrails.map((wt) => [wt.id, wt]));
+  const allActorIds = withTrails.flatMap((wt) => wt.trail.map((e) => e.actorId));
+  const actorRoles =
+    allActorIds.length > 0 ? await buildActorRoleMap(allActorIds) : {};
+
+  const tickets = paged.map((t) => {
+    const withTrail = withTrailById.get(t.id);
+    if (!withTrail) {
       return serializeTicketForRole(
-        withTrail,
-        withTrail.trail,
+        t as never,
+        [],
         session!.role,
         'bn',
-        actorRoles,
+        {},
       );
-    }),
-  );
+    }
+    return serializeTicketForRole(
+      withTrail,
+      withTrail.trail,
+      session!.role,
+      'bn',
+      actorRoles,
+    );
+  });
 
-  return NextResponse.json({ tickets });
+  return NextResponse.json({ tickets, nextCursor });
 }

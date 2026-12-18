@@ -73,6 +73,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { t, TRANSLATIONS, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { firstDisplayablePhotoUrl, thumbnailBackground } from '@/lib/format/photo-url';
 import { PhotoPlaceholder } from '@/components/ui/PhotoPlaceholder';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -128,7 +129,7 @@ interface ActivityResponse {
 }
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return lang === 'bn' ? 'এইমাত্র' : 'just now';
   if (minutes < 60) return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;

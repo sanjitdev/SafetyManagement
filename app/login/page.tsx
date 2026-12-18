@@ -62,7 +62,7 @@ function LoginInner() {
   const router = useRouter();
   const params = useSearchParams();
   const nextPath = safeNextPath(params.get('next'), DEFAULT_NEXT);
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<ErrorMap>({});

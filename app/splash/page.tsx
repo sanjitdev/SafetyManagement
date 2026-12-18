@@ -46,7 +46,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { t, type Language } from '@/lib/i18n/keys';
+import { t } from '@/lib/i18n/keys';
 import { useLanguage } from '@/components/useLanguage';
 import { roleHome } from '@/lib/role-home';
 import { CityFixMark } from '@/components/CityFixMark';

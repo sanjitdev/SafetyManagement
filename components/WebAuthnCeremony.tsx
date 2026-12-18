@@ -229,7 +229,7 @@ export function WebAuthnCeremony(props: WebAuthnCeremonyProps) {
       const verifyBody = await verifyRes.json();
       setState('done');
       onSuccess(verifyBody);
-    } catch (err) {
+    } catch {
       // The browser helper throws on user-cancel (the
       // common case). Map to a stable machine code so the
       // page can render a translated message.

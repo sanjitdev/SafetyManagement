@@ -22,6 +22,7 @@
 
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { thumbnailBackground } from '@/lib/format/photo-url';
 import { StatusPill, type StatusKey } from './StatusPill';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
@@ -55,7 +56,7 @@ export interface ReportCardProps {
 }
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 60) {
     return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;

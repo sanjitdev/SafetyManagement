@@ -17,7 +17,6 @@ import { writeAudit } from '@/lib/platform/audit';
 import { hashPassword } from '@/lib/auth/password';
 import {
   classifyIdentifier,
-  mapPrismaRoleToSpecRole,
   mapSpecRoleToPrismaRole,
   validateInitialPassword,
   type ProvisionRole,

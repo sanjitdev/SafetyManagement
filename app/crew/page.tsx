@@ -34,9 +34,10 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { useLanguage } from '@/components/useLanguage';
 import { KpiCards, KpiCardsSkeleton, type KpiCard } from '@/components/ui/KpiCards';
@@ -121,7 +122,7 @@ interface TrailEntry {
 type CrewFilter = 'all' | 'routed' | 'in_progress';
 
 function formatAge(iso: string, lang: Language): string {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = nowMs() - new Date(iso).getTime();
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) {
     return lang === 'bn' ? 'এইমাত্র' : 'just now';
@@ -208,7 +209,7 @@ function scopeLabel(
  * device clock so a crew member opening the page at 6pm is not
  * told it is morning.
  */
-function greetingKey(lang: Language): 'crew.dashboard.greeting' | 'crew.dashboard.greeting_afternoon' | 'crew.dashboard.greeting_evening' {
+function greetingKey(_lang: Language): 'crew.dashboard.greeting' | 'crew.dashboard.greeting_afternoon' | 'crew.dashboard.greeting_evening' {
   const hour = new Date().getHours();
   if (hour < 12) return 'crew.dashboard.greeting';
   if (hour < 17) return 'crew.dashboard.greeting_afternoon';
@@ -420,14 +421,16 @@ const TRAIL_STEPS: Array<{
 ];
 
 export default function CrewPage() {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [tickets, setTickets] = useState<CrewTicket[]>([]);
   const [history, setHistory] = useState<CrewTicket[]>([]);
   const [filter, setFilter] = useState<CrewFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastPollAt, setLastPollAt] = useState<string | null>(null);
+  // The last successful poll timestamp. Recorded on every fetch so a
+  // future "last updated" label can read it; no label renders it yet.
+  const [_lastPollAt, setLastPollAt] = useState<string | null>(null);
   // The focused job in the detail panel. Null until the crew
   // picks a row (the design opens on the first job).
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1019,7 +1022,7 @@ export default function CrewPage() {
             {t(
               'crew.cache.last_updated',
               {
-                when: formatCachedAge(cacheSnapshot.cachedAt, Date.now(), lang),
+                when: formatCachedAge(cacheSnapshot.cachedAt, nowMs(), lang),
               },
               lang,
             )}

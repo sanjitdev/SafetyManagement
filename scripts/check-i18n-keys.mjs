@@ -33,7 +33,7 @@
  *   `tests/unit/i18n/keys.test.ts`.
  */
 
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 const ROOT = process.cwd();

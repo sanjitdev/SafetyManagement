@@ -17,15 +17,11 @@
 import { cookies } from 'next/headers';
 import {
   devDb,
-  getStore,
   isDevStore,
-  type DevSession,
   DEV_CITIZEN_ID,
   DEV_DISPATCHER_ID,
   DEV_CREW_ID,
   DEV_ADMIN_ID,
-  DEV_CITY_ID,
-  DEV_WARD_ID,
 } from './dev-store';
 import { SESSION_COOKIE, type SessionContext } from './auth/session';
 

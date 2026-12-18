@@ -60,7 +60,6 @@
  * only signal: the label is always spelled out next to it.
  */
 
-import type { ReactNode } from 'react';
 import { ICONS, type IconEntry } from '@/lib/ui/icon-map';
 import { t, type Language } from '@/lib/i18n/keys';
 

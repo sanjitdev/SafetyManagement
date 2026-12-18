@@ -158,16 +158,57 @@ function statusPillKey(status: TicketStatus): StatusKey {
   return status as StatusKey;
 }
 
+/**
+ * The chip order and each chip's i18n key.
+ *
+ * The keys are listed EXPLICITLY rather than interpolated from the
+ * filter value (`reports.filter.${value}`). The interpolation would
+ * have to be cast to a registry key to typecheck, and the cast would
+ * be a lie — it would tell the compiler the key is always
+ * `'reports.filter.all'` while the runtime value is one of four. An
+ * explicit table keeps the compiler honest AND makes a missing key a
+ * COMPILE error rather than a runtime fallback that renders the raw
+ * key string to the citizen.
+ *
+ * MODULE scope, not component scope: the table is a constant, so
+ * hoisting it keeps its identity stable across renders — which is
+ * what lets the `chipOptions` memo below depend on the language
+ * alone.
+ */
+const CHIP_LABEL_KEYS: Record<ReportStatusFilter, 'reports.filter.all' | 'reports.filter.new' | 'reports.filter.active' | 'reports.filter.resolved'> = {
+  all: 'reports.filter.all',
+  new: 'reports.filter.new',
+  active: 'reports.filter.active',
+  resolved: 'reports.filter.resolved',
+};
+
+/**
+ * The chip ORDER, stated explicitly.
+ *
+ * `Object.keys()` on a string-keyed object returns the keys in
+ * INSERTION order, so the table above happens to render in this
+ * order today. But "happens to" is not a contract: the route spec
+ * reads the chip counts POSITIONALLY (`all, new, active, resolved`)
+ * to assert that the three group counts sum to the "all" count, and
+ * a reordering of the table — or a reader adding a chip in the
+ * wrong place — would silently break that assertion rather than
+ * fail it. The order is the one the shared grouping declares
+ * (`REPORT_STATUS_GROUPS`), so it is declared here too.
+ */
+const CHIP_ORDER: readonly ReportStatusFilter[] = ['all', 'new', 'active', 'resolved'];
+
 export default function ReportsListPage() {
   const { lang } = useLanguage();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
   // Bolt 008-010: capture the session role so we can render the
   // staff view ("All city reports") for admin / dispatcher / crew.
   const [role, setRole] = useState<'citizen' | 'dispatcher' | 'crew' | 'admin' | null>(
     null,
   );
-  const [config, setConfig] = useState<CityConfig | null>(null);
+  // The fetched city config. The rows are built from the LOCALLY
+  // fetched config (see the comment in the fetch effect) — this state
+  // is reserved and its value is deliberately not read.
+  const [_config, setConfig] = useState<CityConfig | null>(null);
   const [tickets, setTickets] = useState<ActivityItem[]>([]);
   // The API's own per-chip totals. City-wide for staff; for a
   // citizen they are replaced by counts over their own reports (see
@@ -182,6 +223,27 @@ export default function ReportsListPage() {
   // The session comes from the shared `SessionProvider` — the page no
   // longer issues its own `/api/auth/status` request.
   const { authenticated, session } = useSession();
+
+  /**
+   * The citizen's own id.
+   *
+   * READ FROM THE SESSION, not stored in state.
+   *
+   * It used to be `useState` + `setUserId(...)` inside the fetch
+   * effect, alongside `setTickets(...)`. `mine` below filters the
+   * tickets by this id:
+   *
+   *   tickets.filter((t) => t.reporterId === userId)
+   *
+   * Two independent state variables that must agree, updated in two
+   * different places, is a race waiting to happen: React can commit a
+   * render in which the tickets have landed but the id has not, and
+   * `mine` is then empty. `session` is already available
+   * synchronously from the provider, so deriving the id removes the
+   * second state variable entirely — there is nothing left to
+   * disagree.
+   */
+  const userId = session?.userId ?? null;
 
   // Auth + city config + ticket fetch
   //
@@ -203,7 +265,6 @@ export default function ReportsListPage() {
           return;
         }
         setSignedIn(true);
-        setUserId(session?.userId ?? null);
         setRole(session?.role ?? null);
 
         const cfgRes = await fetch('/api/v1/activity/public?limit=1', {
@@ -321,40 +382,6 @@ export default function ReportsListPage() {
     () => applyReportStatusFilter(mine, filter),
     [mine, filter],
   );
-
-  /**
-   * The chip order and each chip's i18n key.
-   *
-   * The keys are listed EXPLICITLY rather than interpolated from the
-   * filter value (`reports.filter.${value}`). The interpolation would
-   * have to be cast to a registry key to typecheck, and the cast would
-   * be a lie — it would tell the compiler the key is always
-   * `'reports.filter.all'` while the runtime value is one of four. An
-   * explicit table keeps the compiler honest AND makes a missing key a
-   * COMPILE error rather than a runtime fallback that renders the raw
-   * key string to the citizen.
-   */
-  const CHIP_LABEL_KEYS: Record<ReportStatusFilter, 'reports.filter.all' | 'reports.filter.new' | 'reports.filter.active' | 'reports.filter.resolved'> = {
-    all: 'reports.filter.all',
-    new: 'reports.filter.new',
-    active: 'reports.filter.active',
-    resolved: 'reports.filter.resolved',
-  };
-
-  /**
-   * The chip ORDER, stated explicitly.
-   *
-   * `Object.keys()` on a string-keyed object returns the keys in
-   * INSERTION order, so the table above happens to render in this
-   * order today. But "happens to" is not a contract: the route spec
-   * reads the chip counts POSITIONALLY (`all, new, active, resolved`)
-   * to assert that the three group counts sum to the "all" count, and
-   * a reordering of the table — or a reader adding a chip in the
-   * wrong place — would silently break that assertion rather than
-   * fail it. The order is the one the shared grouping declares
-   * (`REPORT_STATUS_GROUPS`), so it is declared here too.
-   */
-  const CHIP_ORDER: readonly ReportStatusFilter[] = ['all', 'new', 'active', 'resolved'];
 
   const chipOptions = useMemo(
     () =>
@@ -515,7 +542,22 @@ export default function ReportsListPage() {
               chips stay reachable while a long list scrolls. Each
               chip carries the count for its group — the count is
               baked into the chip label because `FilterChipGroup` has
-              no separate count slot. */}
+              no separate count slot.
+
+              IT IS NOT RENDERED WHILE THE LIST IS LOADING.
+              The counts come from the citizen's own reports, which
+              have not arrived yet on the first paint — so an
+              unconditional chip row renders "All (0)" and then pops
+              to the real count a moment later. That is both a lie on
+              screen ("you have no reports") and a race the route spec
+              could lose: `33-ui-redesign-citizen` Scenario C asserts
+              the "all" chip is at least the citizen's own-report
+              count, and it failed intermittently with `received: 0`.
+
+              The list body below is already gated on `!loading`; the
+              chip row now matches it, so the page shows its skeleton
+              and then the chips and the rows together. */}
+          {!loading && !error && (
           <div
             data-testid="reports-filter-row"
             style={{
@@ -547,6 +589,7 @@ export default function ReportsListPage() {
               data-testid="reports-filter-chips"
             />
           </div>
+          )}
 
           {/* Loading / error / empty / list */}
           {loading && (

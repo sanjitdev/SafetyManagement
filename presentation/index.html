@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CityFix — My AI-DLC Journey</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+
+  <body>
+    <main class="deck">
+      <!-- ===================================================================
+           SLIDE 1 — STARTING POINT
+           =================================================================== -->
+      <section class="slide slide--hero">
+        <div class="slide__body">
+          <p class="eyebrow">AI-DLC End-to-End · Final Presentation</p>
+          <h1 class="slide__title">CityFix &amp; my AI-DLC journey</h1>
+          <p class="slide__sub">
+            The platform is the output. The journey — how the process let me
+            build it, and what it taught me — is the point of this talk.
+          </p>
+
+          <div class="hero-grid">
+            <div>
+              <div class="hero-block">
+                <p class="hero-block__label">Who I am</p>
+                <p class="hero-block__text">
+                  A software engineer with a backend and data background,
+                  building my way into full-stack product work. I am
+                  comfortable in code and data structures; I am
+                  <strong>new</strong> to a disciplined spec-driven,
+                  multi-role delivery process — which is exactly why this
+                  course was worth taking.
+                </p>
+              </div>
+
+              <div class="hero-block">
+                <p class="hero-block__label">The problem I chose</p>
+                <p class="hero-block__text">
+                  In Dhaka, a broken streetlight or a pothole gets reported by
+                  phone call, Facebook post, or an app chat — and then
+                  <strong>disappears</strong>. Citizens cannot tell who owns a
+                  complaint or whether it was ever fixed. I picked
+                  <strong>CityFix</strong>: a Bangla-first, four-role platform
+                  where a citizen files a report with a photo and a map pin,
+                  and the city can route, triage, assign and resolve it —
+                  with the citizen able to see the trail.
+                </p>
+              </div>
+
+              <div class="hero-block">
+                <p class="hero-block__label">Four roles, one thread</p>
+                <div class="chips">
+                  <span class="chip"><span class="chip__dot"></span>Citizen</span>
+                  <span class="chip"><span class="chip__dot"></span>Dispatcher</span>
+                  <span class="chip"><span class="chip__dot"></span>Field crew</span>
+                  <span class="chip"><span class="chip__dot"></span>Admin</span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="hero-block">
+                <p class="hero-block__label">What I expected</p>
+                <ul class="ticks" style="--tick: #90cdf4">
+                  <li style="color: #e2e8f0">
+                    One intent, one bolt, one clean build — a few days of
+                    work and a demo.
+                  </li>
+                  <li style="color: #e2e8f0">
+                    AI would mostly <em>write</em> the code; I would review it.
+                  </li>
+                  <li style="color: #e2e8f0">
+                    The gates would be paperwork. I expected to move through
+                    them quickly and skip a few.
+                  </li>
+                  <li style="color: #e2e8f0">
+                    The hard part would be the product — the workflow, the
+                    roles, the UI.
+                  </li>
+                </ul>
+              </div>
+
+              <div class="hero-block">
+                <p class="hero-block__label">What actually turned out to be the hard part</p>
+                <p class="hero-block__text">
+                  Not the features. <strong>Deciding what was true.</strong>
+                  Which city is this ward in? Which role is allowed to open
+                  this ticket? Does the number in the test report mean what
+                  I think it means? The process kept forcing those questions
+                  to be answered explicitly — and each answer changed the
+                  next piece of work.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide__foot">
+          <span><strong>Slide 1</strong> · Starting point</span>
+          <span class="slide__num">01 / 05</span>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SLIDE 2 — MY AI-DLC JOURNEY
+           =================================================================== -->
+      <section class="slide">
+        <div class="slide__body">
+          <p class="eyebrow">Slide 2 · The process</p>
+          <h2 class="slide__title">My AI-DLC journey</h2>
+          <p class="slide__sub">
+            I ran the project through nine <strong>intents</strong> — each one
+            a persona or platform layer — and 37 <strong>bolts</strong>. Every
+            bolt carried its own plan → implement → test stages, its own
+            artifacts, and its own dependency edges. Nothing was built because
+            I felt like building it.
+          </p>
+
+          <div class="pipeline" style="margin-bottom: 22px">
+            <div class="pipe pipe--done">
+              <p class="pipe__step">01</p>
+              <p class="pipe__name">Intent</p>
+              <p class="pipe__art">Pick the outcome. "City issue reporting,
+                four roles."</p>
+            </div>
+            <div class="pipe pipe--done">
+              <p class="pipe__step">02</p>
+              <p class="pipe__name">Inception</p>
+              <p class="pipe__art">Units → stories → acceptance criteria,
+                before any code.</p>
+            </div>
+            <div class="pipe pipe--done">
+              <p class="pipe__step">03</p>
+              <p class="pipe__name">Requirements</p>
+              <p class="pipe__art">requirements.md per intent; an explicit
+                story index.</p>
+            </div>
+            <div class="pipe pipe--done">
+              <p class="pipe__step">04</p>
+              <p class="pipe__name">Design</p>
+              <p class="pipe__art">Architecture, ADRs, domain model,
+                tech design per bolt.</p>
+            </div>
+            <div class="pipe pipe--done">
+              <p class="pipe__step">05</p>
+              <p class="pipe__name">Construction</p>
+              <p class="pipe__art">Bolt → plan → implement → test. Gated on
+                tsc, lint, tests.</p>
+            </div>
+            <div class="pipe pipe--done">
+              <p class="pipe__step">06</p>
+              <p class="pipe__name">Testing</p>
+              <p class="pipe__art">Unit + route specs + visual baselines
+                as the gate.</p>
+            </div>
+            <div class="pipe">
+              <p class="pipe__step">07</p>
+              <p class="pipe__name">Deployment</p>
+              <p class="pipe__art">Hosting deferred; the readiness
+                checklist governs it.</p>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom: 20px">
+            <div class="col">
+              <div class="card card--accent">
+                <p class="card__label">The gates I actually hit</p>
+                <ul class="ticks">
+                  <li>
+                    <strong>Story → bolt traceability.</strong> Every bolt
+                    names its stories; every story names its intent and unit.
+                    <em>Nothing could drift silently.</em>
+                  </li>
+                  <li>
+                    <strong>Type-check as the build gate.</strong> ADR-001
+                    made <code>tsc --noEmit</code> a per-bolt gate — an i18n
+                    key typo fails the build.
+                  </li>
+                  <li>
+                    <strong>Dependency ordering.</strong> Bolts declare
+                    <code>requires_bolts</code> / <code>enables_bolts</code>;
+                    the dispatcher console could not start until the citizen
+                    surfaces landed.
+                  </li>
+                  <li>
+                    <strong>Complexity scored per bolt</strong> before work
+                    began — complexity, uncertainty, dependency count,
+                    testing scope, file estimate.
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="col">
+              <div class="card card--success">
+                <p class="card__label">What the process produced</p>
+                <ul class="ticks ticks--good">
+                  <li>
+                    <strong>9 intents, 56 stories, 37 bolts</strong> — each with
+                    its own requirements, plan, walkthrough and test report.
+                  </li>
+                  <li>
+                    <strong>A living standards layer</strong> — coding
+                    standards, API conventions, architecture, tech stack, plus
+                    standing rules for org, team and project.
+                  </li>
+                  <li>
+                    <strong>A decision register</strong> — 9 ADRs, each with
+                    context, decision, consequences and
+                    <em>alternatives rejected</em>.
+                  </li>
+                  <li>
+                    <strong>A nine-part audit trail</strong> — architecture,
+                    API, security, concurrency, testing, deployment, known
+                    issues, readiness checklist.
+                  </li>
+                  <li>
+                    <strong>A refinement pass</strong> that reconciled
+                    story status against actual code — and found the frontmatter
+                    was lying.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="takeaway">
+            <strong>Where AI actually helped:</strong> it was most valuable as
+            a <em>context carrier</em> and a <em>consistency checker</em>, not
+            as a code generator. It could hold the whole intent → bolt → story
+            graph in view and tell me that this endpoint contradicted that
+            scope rule, or that this story already existed — in a way I could
+            not hold in my head across 37 bolts.
+          </div>
+        </div>
+
+        <div class="slide__foot">
+          <span><strong>Slide 2</strong> · My AI-DLC journey</span>
+          <span class="slide__num">02 / 05</span>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SLIDE 3 — CHALLENGES & DISCOVERIES
+           =================================================================== -->
+      <section class="slide">
+        <div class="slide__body">
+          <p class="eyebrow">Slide 3 · Where the process bit back</p>
+          <h2 class="slide__title">Challenges &amp; discoveries</h2>
+          <p class="slide__sub">
+            Three moments where what I expected to happen and what actually
+            happened diverged — and where the AI-DLC structure, not the code,
+            was what saved the work.
+          </p>
+
+          <div class="grid-3" style="margin-bottom: 18px">
+            <div class="card card--warning">
+              <p class="card__label">Discovery 1 · Status was fiction</p>
+              <p class="card__title">
+                16 stories marked <code>in-progress</code> were already shipped
+              </p>
+              <p class="card__text">
+                The story frontmatter said one thing; the code said another.
+                I only found it because a refinement pass compared
+                <strong>every story against the source</strong> instead of
+                trusting the status field. The process taught me that
+                <strong>status metadata is a claim, not a fact</strong> — so
+                I now grade by code reality and let the metadata catch up.
+              </p>
+            </div>
+
+            <div class="card card--warning">
+              <p class="card__label">Discovery 2 · The gate was the point</p>
+              <p class="card__title">
+                CI had failed 18/18 runs — so the first bolt was "unblock CI"
+              </p>
+              <p class="card__text">
+                I expected the redesign to start with a mockup. Instead the
+                first bolt of the final intent was
+                <strong>making CI trustworthy</strong>, because every later
+                wave would otherwise have shipped against a gate that
+                reported nothing. It took five minutes of work to fix — but
+                without it, "green" meant nothing. <strong>I learned to fix
+                the gate before trusting it.</strong>
+              </p>
+            </div>
+
+            <div class="card card--warning">
+              <p class="card__label">Discovery 3 · The map was lying</p>
+              <p class="card__title">
+                Default reports landed where no dispatcher could see them
+              </p>
+              <p class="card__text">
+                The seeded default coordinate sat in a ward that was not
+                Ward 14 — so tickets existed but were invisible in every
+                list. The geometry was always complete; the
+                <strong>ward rows were not</strong>. An authorising boundary
+                had silently become a locality label. <strong>Real data
+                exposed what mock data had hidden.</strong>
+              </p>
+            </div>
+          </div>
+
+          <div class="compare">
+            <div class="compare__col compare__col--was">
+              <p class="compare__head">What I wanted</p>
+              <p class="compare__text">
+                One pass, straight to features. Write the code, run the
+                tests, ship. The spec was there to describe the finished
+                product — a document to write <em>after</em> the design was
+                clear.
+              </p>
+            </div>
+
+            <div class="compare__arrow" aria-hidden="true">→</div>
+
+            <div class="compare__col compare__col--now">
+              <p class="compare__head">What the process made true</p>
+              <p class="compare__text">
+                The spec is a <strong>decision made early and written down</strong>.
+                Deciding "a ward is an authorisation boundary, not a label"
+                <em>before</em> the code cost one paragraph. Deciding it
+                afterwards cost a migration, a re-seed of all 54 wards, and
+                three refreshed visual baselines.
+              </p>
+            </div>
+          </div>
+
+          <div class="takeaway">
+            <strong>The single biggest change:</strong> I stopped treating
+            tests as the end of the work and started treating
+            <em>verification</em> as the end of the work. When a baseline
+            failed, I did not regenerate it — I did a clean-HEAD A/B to ask
+            whether I had broken something or had simply <em>fixed</em> what
+            the baseline had captured.
+          </div>
+        </div>
+
+        <div class="slide__foot">
+          <span><strong>Slide 3</strong> · Challenges &amp; discoveries</span>
+          <span class="slide__num">03 / 05</span>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SLIDE 4 — OUTCOME & LEARNING
+           =================================================================== -->
+      <section class="slide">
+        <div class="slide__body">
+          <p class="eyebrow">Slide 4 · Outcome &amp; learning</p>
+          <h2 class="slide__title">What I built, and what it changed</h2>
+          <p class="slide__sub">
+            The outcome is a working, audited platform. The real outcome is
+            that I now work differently.
+          </p>
+
+          <div class="metrics" style="margin-bottom: 18px">
+            <div class="metric">
+              <p class="metric__value">9 / 37</p>
+              <p class="metric__label">Intents / bolts executed</p>
+              <p class="metric__note">56 stories, all traced</p>
+            </div>
+            <div class="metric">
+              <p class="metric__value">2,035</p>
+              <p class="metric__label">Unit tests passing</p>
+              <p class="metric__note">94% line coverage</p>
+            </div>
+            <div class="metric">
+              <p class="metric__value">358</p>
+              <p class="metric__label">Playwright route specs</p>
+              <p class="metric__note">+ 25 visual baselines</p>
+            </div>
+            <div class="metric">
+              <p class="metric__value">38 / 65</p>
+              <p class="metric__label">Pages / API routes</p>
+              <p class="metric__note">4 roles, 1 trail</p>
+            </div>
+          </div>
+
+          <div class="learn" style="margin-bottom: 16px">
+            <div class="learn__item">
+              <p class="learn__n">01</p>
+              <p class="learn__title">I specify before I build</p>
+              <p class="learn__text">
+                The instinct used to be "code it, then write it up". Now the
+                unit brief and the acceptance criterion come first. It costs
+                a paragraph up front and saves a migration later.
+              </p>
+            </div>
+            <div class="learn__item">
+              <p class="learn__n">02</p>
+              <p class="learn__title">I distrust metadata</p>
+              <p class="learn__text">
+                Status fields, counts, and "done" are claims until I check
+                them against code or data. Six audits in this project carried
+                wrong numbers — so now I parse the tree and sum it myself.
+              </p>
+            </div>
+            <div class="learn__item">
+              <p class="learn__n">03</p>
+              <p class="learn__title">I fix the gate first</p>
+              <p class="learn__text">
+                A failing test is not always a broken feature. Before I
+                change code, I ask whether the baseline is stale, whether
+                the environment was wrong, and whether the assertion was
+                ever meaningful.
+              </p>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="card card--accent" style="flex: 1">
+              <p class="card__label">What I can now do differently</p>
+              <ul class="ticks">
+                <li>
+                  Run a <strong>large multi-role build</strong> without losing
+                  the thread — the intent/bolt/story graph is my map.
+                </li>
+                <li>
+                  <strong>Delegate a bolt end-to-end</strong> and still know
+                  what changed, because the bolt carries its own plan,
+                  walkthrough and test report.
+                </li>
+                <li>
+                  <strong>Bring AI into an audit</strong>, not just into
+                  writing — it found the missing ward rows and the vacuous
+                  assertions.
+                </li>
+                <li>
+                  <strong>Stop and reverse-engineer reality</strong> — seed
+                  data, real boundaries, real role scope — before I trust a
+                  screen.
+                </li>
+              </ul>
+            </div>
+
+            <div style="flex: 0 0 372px">
+              <div class="shots">
+                <div class="shot">
+                  <img class="shot__img" src="assets/citizen-dashboard.png" alt="Citizen dashboard" />
+                  <p class="shot__cap"><strong>Citizen</strong>File and track</p>
+                </div>
+                <div class="shot">
+                  <img class="shot__img" src="assets/dispatcher-dashboard.png" alt="Dispatcher dashboard" />
+                  <p class="shot__cap"><strong>Dispatcher</strong>Triage the queue</p>
+                </div>
+                <div class="shot">
+                  <img class="shot__img" src="assets/crew-dashboard.png" alt="Field crew dashboard" />
+                  <p class="shot__cap"><strong>Crew</strong>Resolve on site</p>
+                </div>
+                <div class="shot">
+                  <img class="shot__img" src="assets/admin-dashboard.png" alt="Admin dashboard" />
+                  <p class="shot__cap"><strong>Admin</strong>Adoption &amp; audit</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide__foot">
+          <span><strong>Slide 4</strong> · Outcome &amp; learning</span>
+          <span class="slide__num">04 / 05</span>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SLIDE 5 — END-TO-END FLOW
+           =================================================================== -->
+      <section class="slide">
+        <div class="slide__body">
+          <p class="eyebrow">Slide 5 · The artifact</p>
+          <h2 class="slide__title">One report, end to end</h2>
+          <p class="slide__sub">
+            The journey the AI-DLC process produced, in the order it actually
+            happens. Every step below is a real route, a real API call, and a
+            real state transition — traced through the code, not sketched.
+          </p>
+
+          <!-- ---- Phase rail: the 5 locked citizen steps ------------------ -->
+          <div class="flow-rail">
+            <div class="flow-rail__step">
+              <span class="flow-rail__n">1</span>
+              <span class="flow-rail__label">Location</span>
+              <span class="flow-rail__route">/report/location</span>
+            </div>
+            <div class="flow-rail__arrow" aria-hidden="true">→</div>
+            <div class="flow-rail__step">
+              <span class="flow-rail__n">2</span>
+              <span class="flow-rail__label">Photo</span>
+              <span class="flow-rail__route">/report/photo</span>
+            </div>
+            <div class="flow-rail__arrow" aria-hidden="true">→</div>
+            <div class="flow-rail__step">
+              <span class="flow-rail__n">3</span>
+              <span class="flow-rail__label">Category</span>
+              <span class="flow-rail__route">/report/category</span>
+            </div>
+            <div class="flow-rail__arrow" aria-hidden="true">→</div>
+            <div class="flow-rail__step">
+              <span class="flow-rail__n">4</span>
+              <span class="flow-rail__label">Note</span>
+              <span class="flow-rail__route">/report/note</span>
+            </div>
+            <div class="flow-rail__arrow" aria-hidden="true">→</div>
+            <div class="flow-rail__step flow-rail__step--accent">
+              <span class="flow-rail__n">5</span>
+              <span class="flow-rail__label">Summary</span>
+              <span class="flow-rail__route">/report/summary</span>
+            </div>
+          </div>
+
+          <!-- ---- Swimlanes: the four roles ------------------------------ -->
+          <div class="lanes">
+            <div class="lane lane--citizen">
+              <p class="lane__role">Citizen</p>
+              <div class="lane__steps">
+                <div class="lane__step">
+                  <p class="lane__title">Pin the spot</p>
+                  <p class="lane__text">
+                    Map pin resolved to the citizen's <strong>ward</strong>.
+                    Out-of-bounds is rejected with a snap-to-boundary CTA.
+                  </p>
+                </div>
+                <div class="lane__step">
+                  <p class="lane__title">Submit</p>
+                  <p class="lane__text">
+                    <code>POST /api/tickets</code> → 201, ticket
+                    <code>submitted</code>, trail entry + audit row written.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="lane lane--system">
+              <p class="lane__role">System</p>
+              <div class="lane__steps">
+                <div class="lane__step">
+                  <p class="lane__title">Dedup check</p>
+                  <p class="lane__text">
+                    Same coords within <strong>50 m</strong> of an open
+                    ticket → prompt, not a merge. Citizen can decline and
+                    file as new.
+                  </p>
+                </div>
+                <div class="lane__step">
+                  <p class="lane__title">Validate scope</p>
+                  <p class="lane__text">
+                    Ward and category must belong to the session's city,
+                    or <code>400</code>.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="lane lane--dispatcher">
+              <p class="lane__role">Dispatcher</p>
+              <div class="lane__steps">
+                <div class="lane__step">
+                  <p class="lane__title">Triage</p>
+                  <p class="lane__text">
+                    Queue scoped to ward + department. Set priority,
+                    <strong>route</strong> to the owning department.
+                  </p>
+                </div>
+                <div class="lane__step">
+                  <p class="lane__title">Assign crew</p>
+                  <p class="lane__text">
+                    Pick a crew in that ward. Assigning without routing is
+                    rejected.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="lane lane--crew">
+              <p class="lane__role">Field crew</p>
+              <div class="lane__steps">
+                <div class="lane__step">
+                  <p class="lane__title">Start work</p>
+                  <p class="lane__text">
+                    <code>in_progress</code>. The SLA clock is running from
+                    the moment the ticket was routed.
+                  </p>
+                </div>
+                <div class="lane__step">
+                  <p class="lane__title">Resolve</p>
+                  <p class="lane__text">
+                    <strong>After-photo + note required.</strong> Resolves
+                    the ticket and releases the dedup key.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ---- Status machine + guarantees ---------------------------- -->
+          <div class="row" style="margin-top: 14px">
+            <div class="card card--accent" style="flex: 1; padding: 13px 16px">
+              <p class="card__label">The status machine</p>
+              <p class="statusline">
+                <span class="st st--citizen">submitted</span>
+                <span class="st__arrow">→</span>
+                <span class="st st--dispatcher">routed</span>
+                <span class="st__arrow">→</span>
+                <span class="st st--crew">in_progress</span>
+                <span class="st__arrow">→</span>
+                <span class="st st--done">resolved</span>
+                <span class="st__aside">· cancelled reachable from any open state</span>
+              </p>
+            </div>
+
+            <div class="card card--success" style="flex: 1; padding: 13px 16px">
+              <p class="card__label">What the process guarantees</p>
+              <ul class="ticks ticks--good" style="gap: 5px">
+                <li>
+                  Every transition writes <strong>status + trail + audit</strong>
+                  in one transaction — the trail can never describe a state
+                  the ticket never reached.
+                </li>
+                <li>
+                  A <strong>compare-and-swap</strong> guard rejects a second
+                  writer, so two dispatchers cannot both move the same ticket.
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="takeaway">
+            <strong>The thread that ties it together:</strong> the citizen sees
+            the same trail the dispatcher and crew act on. That is the trust
+            surface — and the one the AI-DLC process made me build
+            deliberately, rather than retrofit.
+          </div>
+        </div>
+
+        <div class="slide__foot">
+          <span><strong>Slide 5</strong> · End-to-end flow</span>
+          <span class="slide__num">05 / 05</span>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

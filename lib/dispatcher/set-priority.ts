@@ -149,6 +149,7 @@ export async function setPriority(
   // Apply the change — as a compare-and-swap on the version the
   // caller read.
   const expectedVersion = ticket.version ?? 0;
+  const nowIso = new Date().toISOString();
   const count = await db.ticket.updateWhere({
     where: { id: ticket.id, version: expectedVersion },
     data: {
@@ -167,7 +168,8 @@ export async function setPriority(
       // The Prisma path accepts an ISO string for a `DateTime`
       // column, so one shape serves both backends. This is the same
       // convention as `lib/platform/transitions.ts`.
-      prioritySetAt: new Date().toISOString(),
+      prioritySetAt: nowIso,
+      ...(!ticket.firstResponseAt ? { firstResponseAt: nowIso } : {}),
       version: expectedVersion + 1,
     },
   });

@@ -385,7 +385,30 @@
  */
 @media (max-width: 1180px) {
   .role-app-content > [data-report-step-page] {
-    height: auto;
+    /*
+     * `!important` is REQUIRED, and the reason is the cascade.
+     *
+     * Every step page sets `height: var(--report-content-height)`
+     * INLINE. An inline style beats a stylesheet rule that carries
+     * no `!important` — so without the `!important` here, the inline
+     * `height: 100%` won and this rule did nothing.
+     *
+     * That mattered, because the page is a TWO-ROW grid (the content
+     * column and the side panel) that collapses to ONE COLUMN on a
+     * narrow viewport. With the height still pinned to the region's
+     * height, the two auto rows were split to fill it — 400px for the
+     * content and 257px for the panel — while the content column
+     * actually needed 766px. The overflow was painted UNDER the
+     * panel (the column's `overflow-y` is forced to `visible` below),
+     * which covered the summary step's confirmation checkbox: the
+     * citizen could not tick it at all, and neither could a test.
+     *
+     * With the height free, the grid sizes to its content, the panel
+     * sits BELOW the content, and the region scrolls as one document.
+     * This is the same treatment `app/report/(create)/location/page.tsx`
+     * already applies to its own grid (`height: auto !important`).
+     */
+    height: auto !important;
     min-height: var(--report-content-height);
     /*
      * The desktop reservation is 153px: the 64px fixed action bar
@@ -397,6 +420,26 @@
      * bar's own footprint, drop the clearance.
      */
     padding-bottom: calc(var(--sticky-cta-height) + var(--space-3) * 2 + 1px) !important;
+  }
+  /* The collapsed grid's ROWS: content first, then the side panel.
+   *
+   * The step pages set `grid-template-columns: 1fr !important` in
+   * their own narrow-viewport block, which collapses the grid to a
+   * single COLUMN — but the grid still had TWO auto rows, and with
+   * the page's height freed above, the rows are sized by content:
+   * row 1 by the content column, row 2 by the side panel.
+   *
+   * Stating the rows explicitly is what makes the order deterministic
+   * and the overlap impossible: `auto` for the content (it takes
+   * whatever height it needs) and `auto` for the panel, stacked
+   * below it. Without it the panel could land beside the content's
+   * overflow, which is the defect this fixes.
+   *
+   * `!important` because the step pages set `grid-template-columns`
+   * with `!important` in their own blocks, and the two must agree.
+   */
+  .role-app-content > [data-report-step-page] {
+    grid-template-rows: auto auto !important;
   }
   /* The step's content column: no nested scrollbar.
    *
@@ -413,6 +456,48 @@
    * empty space. It hugs its own content instead. */
   .role-app-content > [data-report-step-page] > aside {
     align-self: start;
+  }
+}
+
+/*
+ * The out-of-bounds banner over the report map.
+ *
+ * WHY THIS RULE EXISTS
+ * --------------------
+ * `app/report/(create)/location/page.tsx` renders the banner with
+ * `className="report-geofence-overlay"` and a comment saying it is
+ * "mobile-only" — but the class was never written into any CSS file.
+ * A class that exists in no stylesheet styles nothing, so the banner
+ * was NOT mobile-only: on a desktop viewport it was painted over the
+ * top third of the map, covering the very thing the citizen was being
+ * asked to look at.
+ *
+ * WHY IT IS HIDDEN ABOVE THE COLLAPSE POINT
+ * -----------------------------------------
+ * The report step layout collapses from two columns to one at 1180px
+ * (see `.report-location-grid`). Above that point the map and the
+ * confirm card stand side by side, and the card ALREADY carries the
+ * same title and body — so the overlay was a second copy of the same
+ * sentence, sitting on top of the map.
+ *
+ * Below 1180px the map is a short band (34vh, capped at 280px on a
+ * phone) and the confirm card is BELOW it, off the fold. The banner is
+ * then the only immediate signal that the pin is outside the city, so
+ * it is exactly where it is wanted — on top of the map, in view.
+ *
+ * `display: none` beats the inline `display: flex` without needing
+ * `!important` to win the cascade: the inline rule sets `display` on
+ * the element, and an author stylesheet rule with a class selector
+ * cannot override it — so `!important` IS required here. The inline
+ * styles own the appearance (colours, padding, shadow); this rule
+ * owns only WHETHER the banner is shown.
+ */
+.report-geofence-overlay {
+  display: none !important;
+}
+@media (max-width: 1180px) {
+  .report-geofence-overlay {
+    display: flex !important;
   }
 }
 /*
@@ -1321,6 +1406,13 @@ h1, h2, h3, h4 {
 .dispatcher-panel-heading > a { display: inline-flex; align-items: center; gap: 4px; color: var(--color-primary); font-size: var(--text-micro); font-weight: 650; text-decoration: none; white-space: nowrap; }
 .dispatcher-panel-heading > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dispatcher-map-legend { display: flex; align-items: center; gap: 10px; color: var(--color-ink-secondary); font-size: var(--text-micro); white-space: nowrap; }
+/* The dispatcher map's LOADING placeholder.
+   The status element IS the positioned surface, so it must fill the
+   map region: a `role="status"` whose only child is absolutely
+   positioned collapses to a zero-height box — announced, but with no
+   surface, which reads as a hidden element to hit-testing and
+   visibility checks. */
+.dispatcher-map-skeleton { position: absolute; inset: 0; background: var(--color-surface-raised); overflow: hidden; }
 .dispatcher-map-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .dispatcher-map-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-status-submitted); }.dispatcher-map-legend i.is-assigned { background: var(--color-status-routed); }.dispatcher-map-legend i.is-progress { background: var(--color-status-in-progress); }.dispatcher-map-legend i.is-resolved { background: var(--color-status-resolved); }
 /* The map fills its panel. The height is a MINIMUM, not a fixed

@@ -45,6 +45,7 @@
 import { db } from '@/lib/db-switch';
 import { aggregateCrewFeedback } from '@/lib/citizen/feedback';
 import type { SessionContext } from '@/lib/auth/session';
+import { nowMs } from '@/lib/format/clock';
 
 /** The number of days in the default range (last 7 days). */
 export const PERFORMANCE_DEFAULT_DAYS = 7;
@@ -452,7 +453,11 @@ export function buildLongTail(
   limit: number = PERFORMANCE_LONG_TAIL_LIMIT,
   categorySlugs?: Record<string, string>,
 ): PerfLongTailRow[] {
-  const now = Date.now();
+  // The long-tail rows carry a RENDERED age, so they read the shared
+  // pinned clock — the same one the ticket's own age label uses. A
+  // wall-clock read here would drift against the label by exactly
+  // the time since the baseline was captured.
+  const now = nowMs();
   return tickets
     .filter((t) => (PERFORMANCE_OPEN_STATUSES as readonly string[]).includes(t.status))
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
@@ -489,7 +494,6 @@ export function buildPerformanceSnapshot(options: {
   };
   now?: Date;
 }): PerfSnapshot {
-  const now = options.now ?? new Date();
   return {
     hero: buildHeroStats(options.current, options.previous),
     submittedVsResolved: buildSubmittedVsResolved(options.current, options.range),

@@ -25,6 +25,8 @@ import { hashSecret, verifyPassword } from './password';
 import { getOtpProvider } from './otp-provider';
 import type { OtpResult } from './otp-provider/types';
 import { writeAudit } from '@/lib/platform/audit';
+import { errorFields, logger } from '@/lib/platform/logger';
+import { getRequestId } from '@/lib/platform/request-context';
 
 export type { OtpResult } from './otp-provider/types';
 
@@ -74,7 +76,12 @@ export async function sendOtp(
   // the audit row. Calling `getOtpProvider()` twice in a
   // failure path would re-throw the constructor error
   // when the provider is misconfigured.
-  let providerName: string;
+  // `providerName` starts as 'unknown' because `getOtpProvider()`
+  // can THROW before it ever names the provider — the factory
+  // throws on an unknown `OTP_PROVIDER`, and TwilioProvider's
+  // constructor throws on missing credentials. The name is only
+  // known once the provider has been constructed.
+  let providerName = 'unknown';
   let result: OtpResult;
   try {
     const provider = getOtpProvider();
@@ -87,8 +94,12 @@ export async function sendOtp(
     // misconfiguration surfaces here. The audit row
     // records the structured code; the exception is
     // logged for ops follow-up.
-    console.error('[otp:send] provider threw', e);
-    providerName = 'unknown';
+    logger.error('otp.provider_threw', {
+      requestId: await getRequestId(),
+      phone,
+      provider: providerName,
+      ...errorFields(e),
+    });
     result = { delivered: false, error: 'provider_misconfigured' };
   }
   if (!result.delivered) {
@@ -107,7 +118,12 @@ export async function sendOtp(
     } catch (auditErr) {
       // The audit write must not mask the OTP failure
       // surfacing to the caller. Log + continue.
-      console.error('[otp:send] audit write failed', auditErr);
+      logger.error('otp.audit_write_failed', {
+        requestId: await getRequestId(),
+        phone,
+        actorId,
+        ...errorFields(auditErr),
+      });
     }
   }
   return result;

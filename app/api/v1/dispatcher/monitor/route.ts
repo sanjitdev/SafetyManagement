@@ -45,6 +45,7 @@ const QuerySchema = z.object({
       { message: 'invalid_filter' },
     ),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z.string().min(1).optional(),
   // The dispatcher's `?cityId=` is NOT honoured; the session's
   // cityId is the only city the API reads. We accept the query
   // parameter so a typo returns a 400 instead of silently being
@@ -71,6 +72,7 @@ export async function GET(req: NextRequest) {
   const parsed = QuerySchema.safeParse({
     filter: req.nextUrl.searchParams.get('filter') ?? undefined,
     limit: req.nextUrl.searchParams.get('limit') ?? undefined,
+    cursor: req.nextUrl.searchParams.get('cursor') ?? undefined,
     cityId: req.nextUrl.searchParams.get('cityId') ?? undefined,
   });
   if (!parsed.success) {
@@ -88,6 +90,7 @@ export async function GET(req: NextRequest) {
       session: session!,
       filter,
       limit,
+      cursor: parsed.data.cursor,
     });
     return NextResponse.json(result);
   } catch (e) {
