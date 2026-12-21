@@ -15,10 +15,12 @@ unmaintainable."*
 CityFix is a four-role, web-first civic platform built on **Next.js 14
 (App Router) + TypeScript strict + Prisma + PostgreSQL 16** with
 **MapLibre GL JS** maps and a **Bangla-first / English-secondary**
-i18n surface. v1 ships **33 spec'd screens across 4 UX scenarios**, a
-platform layer with audit, dedup, transitions, push, and rate-limit
-subsystems, and a Playwright + Vitest test suite that gates every
-merge.
+i18n surface. It ships **38 Next.js App Router pages** across citizen,
+dispatcher, field crew, and admin surfaces (grounded in 33 spec'd screens
+across 4 UX scenarios), **66 API route handlers**, a platform layer with
+audit, concurrency/CAS, cursor pagination, dedup, transitions, push,
+rate-limit, structured logging, and `x-request-id` middleware, plus a
+Vitest + Playwright suite gating merges.
 
 ---
 
@@ -169,19 +171,24 @@ FIA-scored profiles).
 
 - **4 UX scenarios** → **33 spec'd screens** (spec-as-contract pattern;
   see `design-artifacts/C-UX-Scenarios/00-ux-scenarios.md`).
-- **28 user-facing routes** under `app/` (citizen / dispatcher /
-  crew / admin).
-- **40 API route handlers** under `app/api/` covering registration,
-  OTP, session, tickets, transitions, dedup, push, dispatcher queue,
-  crew assignments, admin CRUD, and audit.
-- **13 Prisma models** under `prisma/schema.prisma` (City, Ward,
-  Department, Category, User, OtpCode, WebAuthnChallenge, Session,
-  PushSubscription, Ticket, TicketTrailEntry, AuditEntry, ...).
-- **9 platform subsystems** under `lib/platform/`, `lib/auth/`, and
-  `lib/serializers/` (audit, dedup, transitions, push, rate-limit,
-  OTP, session, guards, serializer boundary).
+- **38 user-facing routes** (`app/**/page.tsx`) across public, citizen,
+  dispatcher, crew, and admin surfaces.
+- **66 API route handlers** under `app/api/` (58 OpenAPI paths / 73
+  operations in `lib/docs/openapi.json`, interactive Swagger UI at
+  `/api/docs`, and liveness probe at `/api/health`).
+- **16 Prisma models** under `prisma/schema.prisma` (`City`, `Ward`,
+  `Department`, `Crew`, `SlaPolicy`, `Category`, `User`, `OtpCode`,
+  `WebAuthnChallenge`, `Session`, `PushSubscription`, `Ticket`,
+  `TicketTrailEntry`, `TicketPhoto`, `AuditEntry`, `DedupFlag`) and **8
+  migrations** under `prisma/migrations/`.
+- **Platform & auth subsystems** under `lib/platform/`, `lib/auth/`,
+  `lib/serializers/`, and `middleware.ts` (audit, optimistic-lock
+  concurrency/CAS, cursor pagination, dedup, transactions, transitions,
+  push, rate-limit, structured logger, `x-request-id` correlation, OTP,
+  session, scope guards, and role-aware serializer boundary).
 - **Bilingual surface** (Bangla-first, English-secondary) via a
-  typed key registry at `lib/i18n/keys.ts`.
+  typed key registry at `lib/i18n/keys.ts` (1,238 registered keys, gated
+  by `npm run check:i18n`).
 - **4 role dashboards** (HTML + `tokens.css`) under
   `design-artifacts/D-Design-System/01-Visual-Design/mockups/` — one per
   role, rebuilt from the reference images in `ui-design/`.
@@ -289,16 +296,19 @@ four coloured quick-action tiles.*
 
 | Package | Version | Purpose |
 |---|---|---|
-| `next` | `^14.2.18` | Framework — App Router + Server Actions |
+| `next` | `^14.2.35` | Framework — App Router + Middleware |
 | `react` | `^18.3.1` | UI runtime |
 | `react-dom` | `^18.3.1` | UI runtime (server + browser) |
 | `@prisma/client` | `^5.22.0` | ORM + type generation |
 | `@node-rs/argon2` | `^2.0.2` | Argon2id password hashing (OWASP 2024 params) |
+| `@phosphor-icons/react` | `^2.1.10` | UI icon registry |
 | `otpauth` | `^9.0.0` | TOTP secret / code generation for citizen SMS-OTP |
 | `@simplewebauthn/server` | `^10.0.0` | Admin WebAuthn registration + assertion (server) |
 | `@simplewebauthn/browser` | `^10.0.0` | Admin WebAuthn registration + assertion (browser) |
-| `maplibre-gl` | `^4.7.1` | Map canvas for citizen / dispatcher / crew surfaces |
+| `maplibre-gl` | `^4.7.1` | Map canvas + ward polygon layers for citizen / dispatcher / crew surfaces |
+| `recharts` | `^3.10.1` | Dashboard & analytics charts |
 | `twilio` | `^4.23.0` | SMS provider (production path; stub in dev) |
+| `@aws-sdk/client-s3` / `s3-request-presigner` | `^3.1158.0` | S3 / R2 / MinIO photo blob storage |
 | `zod` | `^3.23.8` | Schema validation at every external API boundary |
 
 ### Dev dependencies
@@ -307,16 +317,19 @@ four coloured quick-action tiles.*
 |---|---|---|
 | `typescript` | `^5.6.0` | TypeScript strict compiler |
 | `prisma` | `^5.22.0` | Prisma CLI |
+| `tsx` | `^4.23.15` | TypeScript script runner (`prisma/seed.ts`, OpenAPI generator) |
 | `tailwindcss` | `^3.4.15` | Utility CSS (token-anchored theme) |
 | `autoprefixer` | `^10.4.20` | PostCSS plugin |
 | `postcss` | `^8.4.49` | CSS pipeline |
-| `cross-env` | `^10.1.0` | Set `CITYFIX_DEV_STORE=1` on `dev:feat` |
-| `vitest` | `^2.1.5` | Unit test runner |
-| `@playwright/test` | `^1.63.0` | Visual baselines + per-WO route specs |
+| `cross-env` | `^10.1.0` | Set `CITYFIX_DEV_STORE=1` on `dev:feat` / `dev:store` |
+| `eslint` / `eslint-config-next` | `^8.57.1` / `^14.2.33` | Linting (flat config in `eslint.config.mjs`) |
+| `prettier` | `^3.9.10` | Code formatting |
+| `vitest` | `^2.1.5` | Unit test runner (with `@vitest/coverage-v8`) |
+| `@playwright/test` | `^1.63.0` | Visual baselines + E2E / route specs |
 
 ### Runtime
 
-- **Node.js 20 LTS** (per `package.json → engines`).
+- **Node.js 20+ LTS** (`package.json → engines: >=20.0.0`; CI uses Node 22 LTS for `jsdom@30` / `undici` compatibility).
 
 ### Pinned architecture decisions (`.specsmd/aidlc/memory-bank/standards/rules/project.md`)
 
@@ -362,55 +375,49 @@ are:
 | Subsystem | Module | PLAT-REQ |
 |---|---|---|
 | **Audit log** | `lib/platform/audit.ts` (`writeAudit(...)` with before / after JSON) | PLAT-REQ-007 |
-| **Dedup** | `lib/platform/dedup.ts` (haversine + bounding-box pre-filter, 50 m default, reads `city.dedupRadiusMeters`) | PLAT-REQ-004 |
-| **Rate limit** | `lib/platform/rate-limit.ts` (in-process token bucket, 1 req/sec default) | PLAT-REQ-008 |
-| **Transitions** | `lib/platform/transitions.ts` (atomic update + trail + audit; `InvalidTransitionError`) | PLAT-REQ-005 |
+| **Concurrency & CAS** | `lib/platform/concurrency.ts`, `lib/platform/transaction.ts` (`runInTransaction`, optimistic `version` compare-and-swap) | — |
+| **Cursor pagination** | `lib/platform/cursor.ts` (opaque base64url `(ts, id)` cursors across list routes) | — |
+| **Dedup** | `lib/platform/dedup.ts` (haversine + bounding-box pre-filter, 50 m default, `dedupKey` unique constraint backstop) | PLAT-REQ-004 |
+| **Logging & tracing** | `lib/platform/logger.ts`, `lib/platform/request-id.ts`, `lib/platform/request-context.ts`, `middleware.ts` (`x-request-id`) | — |
+| **Rate limit** | `lib/platform/rate-limit.ts` (token bucket + failure-only login throttle + account lockout) | PLAT-REQ-008 |
+| **Transitions** | `lib/platform/transitions.ts` (atomic update + lifecycle timestamps + trail + audit; `InvalidTransitionError`, `ConcurrentTransitionError`) | PLAT-REQ-005 |
 | **Push** | `lib/platform/push.ts` (`subscribeUser`, `unsubscribeUser`, `fanOutForTicket`, `sendTicketPush`; wire-call deferred to v1.1) | PLAT-REQ-006 |
 | **OTP** | `lib/auth/otp-provider/{types,stub,twilio,index}.ts` (provider abstraction, swappable per env) | PLAT-REQ-002 |
 | **Session** | `lib/auth/session.ts` (HTTP-only signed cookies, HMAC-SHA256, 14-day TTL) | PLAT-REQ-002 |
-| **Guards** | `lib/auth/guards.ts` (`requireRole`, `requireSameCity`, `requireScope`, `requireWebauthn` + `ApiError`) | PLAT-REQ-002 |
-| **Serializer** | `lib/serializers/ticket.ts` (citizen-facing hides `assignedCrewId`, `internalNote`; maps `actorId` → "সিটি কর্পোরেশন"/"City corporation") | PLAT-REQ-001 |
+| **Guards** | `lib/auth/guards.ts` (`requireRole`, `requireSameCity`, `requireScope`, `isWithinScope`, `requireWebAuthn` + `ApiError`) | PLAT-REQ-002 |
+| **Serializer** | `lib/serializers/ticket.ts` (citizen-facing hides `assignedCrewId`, `internalNote`, staff lifecycle/SLA/priority fields; maps `actorId` → "সিটি কর্পোরেশন"/"City corporation") | PLAT-REQ-001 |
 
 ### API surface
 
-40 route handlers under `app/api/`, organised by role:
+66 route handlers under `app/api/` (documented in `lib/docs/openapi.json` and served at `/api/docs`), organised by role:
 
-- **Citizen**: `v1/auth/{register,login,verify-otp,send-otp}`, `tickets`
-  (POST create with dedup), `tickets/[id]` (GET with rate limit + scope),
-  `tickets/[id]/transition` (POST role-scoped), `tickets/[id]/photos/[idx]`
-  (DELETE), `v1/activity` (GET city feed), `v1/push/subscribe`
-  (POST/DELETE).
-- **Dispatcher**: `v1/dispatcher/queue` (GET), `v1/dispatcher/tickets/[id]`
-  (GET), `v1/dispatcher/tickets/[id]/transition` (POST),
-  `v1/dispatcher/dedup-flags` (GET), `v1/dispatcher/dedup-flags/[id]/{confirm,dismiss}`,
-  `v1/dispatcher/map/tickets` (GET — powers the dispatcher map).
-- **Crew**: `v1/crew/tickets` (GET), `v1/crew/tickets/[id]` (GET),
-  `v1/crew/tickets/[id]/transition` (POST), `v1/crew/tickets/[id]/photos` (POST).
-- **Admin**: `v1/admin/cities` (CRUD), `v1/admin/cities/[id]/{categories,departments,wards}` (CRUD),
-  `v1/admin/audit` (GET with filters).
-- **WebAuthn**: `auth/webauthn/{register,assertion,revoke,login}`.
-- **Dev (non-prod only)**: `dev/login` (role-shorted session bootstrap),
-  `dev/reset` (reset in-memory dev store).
+- **Platform & Docs**: `health` (`GET` liveness + store mode + DB latency), `docs` / `docs/spec` (Swagger UI + OpenAPI 3.1 JSON), `profile` (`GET/PUT`), `cities/[slug]/wards/geojson` (`GET`).
+- **Citizen & Public**: `v1/auth/{register,login,verify-otp,send-otp}`, `auth/{logout,status}`, `report/bootstrap` (`GET`), `tickets` (`POST` create with dedup), `tickets/[id]` (`GET`), `tickets/[id]/transition` (`POST`), `tickets/[id]/feedback` (`POST`), `tickets/[id]/photos/[idx]` (`DELETE`), `v1/activity` (`GET` cursor-paged city feed), `v1/activity/public` (`GET` anonymous cursor-paged feed), `v1/push/subscribe` (`POST/DELETE`).
+- **Dispatcher**: `v1/dispatcher/queue` (`GET` priority-ordered + cursor-paged), `v1/dispatcher/tickets/[id]` (`GET/PATCH`), `v1/dispatcher/tickets/[id]/{transition,assign-crew,priority}` (`POST/PATCH`), `v1/dispatcher/dedup-flags` (`GET` cursor-paged), `v1/dispatcher/dedup-flags/[id]/{confirm,dismiss}` (`POST`), `v1/dispatcher/map/tickets` (`GET` bbox + cursor-paged), `v1/dispatcher/monitor` (`GET` cursor-paged) + `monitor/ack` (`POST`), `v1/dispatcher/performance` (`GET`), `v1/dispatcher/{crew-for-ward,reassign-options}` (`GET`).
+- **Crew**: `v1/crew/tickets` (`GET` open/history + cursor-paged), `v1/crew/tickets/[id]` (`GET`), `v1/crew/tickets/[id]/transition` (`POST`), `v1/crew/tickets/[id]/photos` (`POST` JSON/multipart).
+- **Admin**: `v1/admin/cities` (CRUD), `v1/admin/cities/[id]/{categories,departments,wards,users,users/import,adoption,adoption/export}`, `v1/admin/tickets` (`GET`), `v1/admin/tickets/[id]` (`GET`), `v1/admin/audit` (`GET` cursor-paged).
+- **WebAuthn**: `auth/webauthn/{register,register/challenge,assertion,revoke,login,step-up}`.
+- **Dev (non-prod only)**: `dev/login` (role-shorted session bootstrap), `dev/reset` (reset in-memory dev store), `dev/{bootstrap-admin,issue-session,list-users,promote-admin}`.
 
 ### Data model
 
-13 Prisma models under `prisma/schema.prisma`:
+16 Prisma models under `prisma/schema.prisma` (8 migrations under `prisma/migrations/`):
 
-- `City` — top-level tenant; owns `dedupRadiusMeters`, `defaultLocale`.
-- `Ward` — belongs to `City`; carries `polygonGeoJson` (GeoJSON for map overlay).
+- `City` — top-level tenant; owns `dedupRadiusMeters`, `defaultLanguage`, `status`.
+- `Ward` — belongs to `City`; carries `number` + `polygonGeoJson` (GeoJSON for map overlay).
 - `Department` — routing target; belongs to `City`.
+- `Crew` — field team (`name`, `nameBn`, optional `departmentId`); belongs to `City`.
+- `SlaPolicy` — per-category resolution target (`resolveHours`).
 - `Category` — belongs to `Department`; citizen-facing issue class.
-- `User` — `role` enum (`citizen / dispatcher / crew / admin`),
-  scoped to `(city, ward, department)`.
-- `OtpCode` — 6-digit, 5-min TTL, argon2-hashed.
-- `WebAuthnChallenge` — server-side challenge store for admin.
-- `Session` — server-side record (HTTP-only signed cookie carries the
-  session id; 14-day TTL).
+- `User` — `role` enum (`citizen / dispatcher / crew / admin`), provisioning columns (`status`, `lastLoginAt`, `disabledAt`, `crewId`), scoped to `(city, ward, department)`.
+- `OtpCode` — 6-digit, 5-min TTL, argon2-hashed, attempt-limited.
+- `WebAuthnChallenge` — server-side challenge store for admin writes.
+- `Session` — server-side record (HTTP-only signed cookie carries the session id; 14-day TTL).
 - `PushSubscription` — Web Push (VAPID) endpoint per user.
-- `Ticket` — the citizen report; `status` enum (`submitted / routed
-  / in_progress / resolved / closed / cancelled`); location lat / lng;
-  before-photo refs; `dedupDeclinedAt` flag.
+- `Ticket` — citizen report (`status`, `priority`, `prioritySetAt`, `version`, `dedupKey`, lifecycle timestamps `routedAt`, `firstResponseAt`, `assignedAt`, `startedAt`, `resolvedAt`, `feedback`, `duplicateOfId`, `closeReason`).
 - `TicketTrailEntry` — append-only status trail.
+- `TicketPhoto` — citizen (`before`) and crew (`after`) photo attachments.
+- `DedupFlag` — citizen-declined duplicate reports awaiting dispatcher review.
 - `AuditEntry` — append-only audit log; powers `admin/audit`.
 
 ### Serializer boundary
@@ -436,13 +443,15 @@ npm install
 npm run db:generate
 
 # 3. Start the dev server with the in-memory dev store
-#    (no Postgres required; resets on restart)
+#    (no Postgres required; resets on restart; use `dev:store` for isolated `.next-store` build dir)
 npm run dev:feat
 #    → open http://localhost:3000
 
 # 4. Sanity checks
+npm run lint           # eslint .
 npm run typecheck      # tsc --noEmit (must be clean)
-npm run test:unit      # vitest
+npm run check:i18n     # verify all UI copy keys exist in lib/i18n/keys.ts
+npm run test:unit      # vitest run
 npm run test:mockups   # Playwright visual baselines
 ```
 
@@ -460,8 +469,8 @@ GET /api/dev/login?role=admin
 ```
 
 `GET /api/dev/reset` wipes the in-memory store and reseeds the Dhaka
-template (one city, 50 wards, 3 departments, 5 categories, one user
-per role).
+template (Dhaka North + Chattogram cities, 54 DNCC wards, 3 departments,
+5 categories, 3 crews, SLA policies, and demo personas across all 4 roles).
 
 ### Construction Verification Command
 
@@ -482,8 +491,8 @@ For a real run against Postgres:
 # Set DATABASE_URL in .env (or .env.local — both .gitignored)
 echo 'DATABASE_URL="postgresql://user:pass@localhost:5432/cityfix"' >> .env
 
-# Apply schema (migrations author deferred to v1.1; v1 ships `db push`)
-npm run db:push
+# Apply Prisma migrations (or `npm run db:setup` to migrate + seed)
+npm run db:migrate:deploy
 
 # Seed the Dhaka template
 npm run db:seed
@@ -511,34 +520,38 @@ The project's testing posture is **test-after** (affirmed in
 classic` scopes (inherited from `.specsmd/aidlc/memory-bank/standards/rules/org.md
 → Testing Posture`).
 
-### Live counts (last verified 2026-10-12)
+### Live counts (verified 2026-12-21)
 
-- **23 unit-test files** under `tests/unit/`
-- **249 unit tests passing** (`npm run test:unit`)
-- **8 visual mockup baselines** under
-  `tests-mockups/baselines/01-mockups.spec.ts/` (four role dashboards ×
-  two viewports; committed as PNG pixel-exact references; visual
-  regression is **gating**)
-- **19 route specs** under `tests/` (one per Work Order Bolt; some
-  re-baselined mid-Bolt as the surfaces evolved)
+- **153 unit-test files** under `tests/unit/`
+- **2,678 unit tests passing** (`npm run test:unit`)
+- **46 visual baselines** under `tests-mockups/baselines/` (8 static dashboard mockups under `01-mockups.spec.ts/` + per-route baselines across 17 spec directories; regenerated on CI `ubuntu-latest` via `regenerate-baselines.yml`)
+- **44 Playwright spec files** under `tests/`
 
 ### Visual regression
 
-Playwright baselines are **gating** in this team. Every new mockup
-adds a baseline; every baseline is updated with
-`npm run test:update-baselines` and reviewed as part of the PR.
-Tolerance is **0.005** (per `team.md`).
+Playwright baselines are **gating** in this team. Because Chromium
+rasterises Noto Sans Bengali differently on Windows vs. Linux, committed
+baselines must be regenerated on `ubuntu-latest` using
+`.github/workflows/regenerate-baselines.yml` (never hand-committed from
+Windows). Tolerance is **0.01** in `playwright.config.ts` (`0.005` in
+`team.md`).
 
 ### Commands
 
 | Command | What it runs |
 |---|---|
+| `npm run dev:feat` / `dev:store` | Next dev server with `CITYFIX_DEV_STORE=1` (`dev:store` uses `.next-store`) |
+| `npm run lint` | ESLint (`eslint .`) |
 | `npm run typecheck` | `tsc --noEmit` — TypeScript strict compile check |
-| `npm run test:unit` | Vitest run — all `tests/unit/**.test.ts` |
+| `npm run check:i18n` | Validates all `t(...)` keys referenced in `app/` |
+| `npm run docs:generate` | Regenerates `lib/docs/openapi.json` from `lib/docs/openapi.ts` |
+| `npm run test:unit` | Vitest run — all `tests/unit/**/*.test.{ts,tsx}` |
+| `npm run test:unit:coverage` | Vitest run with coverage report |
 | `npm run test:mockups` | Playwright run on `tests/01-mockups.spec.ts` — visual baselines |
-| `npm run test:update-baselines` | Same as above with `--update-snapshots` (review the diff before commit) |
-| `npm run test` | Full Playwright suite (mockups + 19 route specs) |
+| `npm run test:update-baselines` | Same as above with `--update-snapshots` (CI `ubuntu-latest` only) |
+| `npm run test` | Full Playwright suite (mockups + route/E2E specs) |
 | `npm run test:report` | Opens the last Playwright HTML report |
+| `node scripts/capture-pages.mjs` | Captures all 38 routes across desktop/mobile & light/dark into `screenshots/` |
 
 ---
 
@@ -546,37 +559,42 @@ Tolerance is **0.005** (per `team.md`).
 
 ```
 .
-├── app/                      # Next.js 14 App Router (citizen / dispatcher / crew / admin)
+├── app/                      # Next.js 14 App Router (38 pages across public/citizen/dispatcher/crew/admin)
 │   ├── home/                 # Rahim — Home / City Activity
-│   ├── report/               # Rahim — 6-step report flow
+│   ├── report/               # Rahim — multi-step report flow
 │   ├── reports/              # Rahim — My Reports list + detail
-│   ├── feed/                 # Rahim — City activity feed
-│   ├── dispatcher/           # Habib — Daily queue, ticket detail, dedup, map
-│   ├── crew/                 # Rashid — Assignments, in-progress, resolve
-│   ├── admin/                # Aamir — Cities, taxonomy, wards, audit
-│   └── api/                  # 40 API route handlers (v1/{auth,dispatcher,crew,admin,push})
-├── components/               # Shared React components (CityActivityMap, MapView, etc.)
+│   ├── feed/                 # City activity feed
+│   ├── dispatcher/           # Habib — Queue, ticket detail, dedup, map, monitor, performance
+│   ├── crew/                 # Rashid — Assignments, activity, map, safety-guide, resolve
+│   ├── admin/                # Aamir — Cities, taxonomy, wards, users, adoption, tickets, audit
+│   └── api/                  # 66 API route handlers (v1/{auth,dispatcher,crew,admin,push}, health, docs)
+├── components/               # Shared React components & UI primitives (`components/ui/`)
 ├── lib/                      # Service layer + serializers + i18n + auth guards + db switch
-│   ├── platform/             # audit, dedup, transitions, push, rate-limit
-│   ├── auth/                 # password, otp, session, guards, otp-provider/
-│   ├── serializers/          # ticket (citizen-facing field stripping)
+│   ├── platform/             # audit, concurrency, cursor, dedup, logger, push, rate-limit, request-id, transaction, transitions
+│   ├── auth/                 # password, otp, session, guards, webauthn, otp-provider/
+│   ├── docs/                 # openapi.ts + generated openapi.json
+│   ├── serializers/          # ticket (role-aware field stripping) + trail
 │   ├── i18n/                 # keys.ts (typed key registry) + t()
-│   └── db.ts                 # Prisma singleton (HMR-safe)
-├── prisma/                   # Production schema + seed (Dhaka template)
-├── tests/                    # Playwright route specs (one per WO Bolt)
-│   └── unit/                 # Vitest unit tests (23 files, 249 tests)
-├── tests-mockups/baselines/  # Playwright visual baselines (gating, tolerance 0.005)
+│   └── db.ts                 # Prisma singleton (HMR-safe) + db-switch.ts + dev-store.ts
+├── middleware.ts             # Assigns & echoes x-request-id correlation header
+├── prisma/                   # Schema (16 models), 8 migrations, seed + seed-tickets
+├── scripts/                  # capture-pages, check-i18n-keys, generate-openapi, container runner, etc.
+├── tests/                    # 44 Playwright E2E / route specs
+│   └── unit/                 # 153 Vitest unit test files (2,678 tests)
+├── tests-mockups/baselines/  # 46 Playwright visual baselines (CI ubuntu-latest)
 ├── design-artifacts/         # WDS product brief, trigger map, UX scenarios, design system, PRDs
 │   ├── A-Product-Brief/      # product-brief.md, content-language.md
 │   ├── B-Trigger-Map/        # 4 personas + feature-impact.md (FIA scoring)
 │   ├── C-UX-Scenarios/       # 4 scenarios × 33 spec'd screens (spec-as-contract)
 │   ├── D-Design-System/      # tokens.css, components.html, mockups/01-04
 │   └── E-Development/        # 5 Work Orders + 000-tech-audit.md + 000-PRD.md
-├── _progress/                # 00-design-log.md — the project's progress record
-├── aidlc/                    # AI-DLC memory bank (intents, units, stories, bolts)
-│   └── spaces/default/memory/ # org.md, team.md, project.md, phase rules
-├── docs/                     # idea.md (canonical problem statement) + running.md (run guide)
-├── AGENTS.md                 # WDS / agent skill setup for this project
+├── _progress/                # 00-design-log.md — the design & release log
+├── .specsmd/aidlc/memory-bank/ # specsmd intents, units, stories, bolts, standards & rules
+├── docs/                     # Documentation hub (docs/README.md), schema, workflows, QA flows, API & audit docs
+├── AGENTS.md                 # specsmd workflow & repo rules
+├── CONTRIBUTING.md           # Contributor guide, engineering invariants, and pre-PR checks
+├── finalize.md               # Finalization tracker (screenshots, E2E, backend richness, UI review, bugs)
+├── runbook.md                # Local Windows/Postgres dev runbook & port-conflict notes
 └── README.md                 # ← you are here
 ```
 
@@ -616,8 +634,7 @@ before opening your first PR.
   through `t(...)` from `lib/i18n/keys.ts`.
 - **NEVER** merge Bolts with failing visual regression tests —
   Playwright baselines are gating.
-- **NEVER** edit `aidlc-state.md` directly — only the engine's
-  state-transition hooks write state.
+- **NEVER** hand-edit story files or bypass `node .specsmd/aidlc/scripts/bolt-complete.cjs {bolt-id}` when closing a specsmd bolt (see `AGENTS.md`).
 - **NEVER** change the four-role model, WebAuthn-mandatory-for-admin,
   or dedup-not-merge without re-running UX Review + Work Order
   revision.
@@ -641,10 +658,11 @@ intents (one per Work Order)
                _progress/00-design-log.md)
 ```
 
-The design log at **`_progress/00-design-log.md`** is the project's
-single source of truth for progress outside `aidlc-state.md`. Every
-Bolt gets one entry. The `aidlc/` memory bank holds the
-intents / units / bolts / audit / artifacts.
+The design log at **`_progress/00-design-log.md`** (alongside
+`.specsmd/aidlc/memory-bank/story-index.md`) tracks bolt progress and
+architectural decisions. Every Bolt gets one entry, and
+`.specsmd/aidlc/memory-bank/` holds the intents, units, stories, bolts,
+and project standards.
 
 `AGENTS.md` carries the full agent setup; this README is the project
 entry point for human readers.
@@ -655,42 +673,22 @@ entry point for human readers.
 
 **Live in production on `https://cityfix-bd.vercel.app`** (Vercel
 + Neon Postgres, auto-deploy on push to `main`).
-All 5 AIDLC intents are `complete`:
-- 001 Platform Foundation (WO-000)
-- 002 Citizen Report Flow (WO-001 — Rahim)
-- 003 Dispatcher Queue (WO-002 — Habib)
-- 004 Field Crew App (WO-003 — Rashid)
-- 005 Admin City Setup (WO-004)
 
-The most recent commits on `main` (per the AIDLC memory-bank
-maintenance log):
+Per [`.specsmd/aidlc/memory-bank/story-index.md`](.specsmd/aidlc/memory-bank/story-index.md) and [`finalize.md`](finalize.md):
+- **Intents 001, 003–008:** Complete (platform foundation, dispatcher queue/map/monitor/performance, field crew app, admin city setup/users/adoption, citizen home & report redesign, citizen resolution visibility, demo UX polish).
+- **Intent 002 (Citizen Report Flow):** 16/17 stories complete (`016-push-subscribe` outbound wire call deferred to v1.1).
+- **Intent 009 (UI Redesign):** Waves 0–4 complete (12/18 stories `done`); Waves 5–7 (`013`–`018`) remain `draft` in the index while crew/admin surfaces were rebuilt in code.
+- **Finalization (`finalize.md`):** §1 (screenshot sweep), §2 (citizen E2E & assertion-gated walkthrough), §4 (backend richness: `/api/health`, `x-request-id`, structured logger, hot-path indexes, ticket lifecycle timestamps, cursor pagination, shared `isWithinScope`, batched N+1s, `dev-store` parity, OpenAPI parity), and §6 (critical bug fixes) are shipped; **§3 UI review/consolidation** and CI visual baseline regeneration on `ubuntu-latest` remain open.
+
+Recent commits on `main`:
 
 | Commit | Title | What shipped |
 |---|---|---|
-| `7d14742` | `fix(v1-readiness): Prisma implementation of getTicketWithTrail` | Critical v1 launch fix — read-side ticket endpoints (activity, dispatcher queue, crew list, dedup-flags) now work in production. `getTicketWithTrail` was dev-store-only; now backed by a Prisma query against `Ticket` + `TicketTrailEntry` + `Category.departmentId`. |
-| `1e69589` | `docs: log OTP fix (commit 11459db) in design log + deployment record` | Doc sync for the OTP dev_code fix. |
-| `11459db` | `fix(otp): surface dev_code in send-otp response while OTP_PROVIDER=stub` | Citizens can now see the 6-digit code on `/verify-otp` (yellow "Dev code" hint box). The page's existing wiring reads `data.dev_code` from the response; the route was stripping it in prod. |
-| `e88562f` | `docs: capture alias-vs-domain gotcha + live URL verification` | `_progress/operations/vercel-domain-vs-alias.md` — the `vercel alias` vs tracked project domain distinction (this is the gotcha behind the `cityfix-bd` URL conversion). |
-| `9501f07` | `docs: add commit table entries + verification log for URL switch` | Build artifacts table + verification log for the URL switch. |
-| `d809fe5` | `chore: switch primary production URL to cityfix-bd.vercel.app` | Aliased current build to `cityfix-bd.vercel.app`; WebAuthn env vars rotated to match. |
-| `fcbb88c` | `docs: log auto-deploy verification + WebAuthn env var rotation` | Auto-deploy end-to-end test green; deploy docs updated. |
-| `ff8dde3` | `fix: correct production URL in deploy docs` | WebAuthn env var rotation to `cityfix-theta.vercel.app`; doc URL fixes. |
-| `f540124` | `chore: add initial Prisma migration + seed fix + tsx dep` | Initial migration, seed syntax fix, tsx in devDeps. |
-| `9067ddb` | `fix: unblock Vercel production build` | Lazy WebAuthn guard, useSearchParams → window.location.search. |
-| `16f7e03` | `chore: harden for Vercel production deploy` | Phase A: WebAuthn guard, HSTS/CSP headers, env example, build script. |
-
-The AIDLC v1 launch readiness decision (2026-10-12) is
-captured in
-`_progress/operations/cityfix-deployment.md` (search
-"v1 launch readiness"). The 5 known v1.1 follow-ups
-(Twilio real SMS, VAPID push, custom domain, GH Actions
-CI, CSV audit export) are explicitly deferred — none
-blocks v1 launch.
-
-Earlier Bolts (WO-001 Rahim's full 14-screen flow, WO-002
-Habib's queue + dedup + map, the platform layer, the web
-re-skin, the walking-skeleton scaffold) live in the design
-log under `_progress/00-design-log.md`.
+| `3b95006` | `chore(repo): remove superseded scripts, handoff watchdogs, and unused report artifacts` | Cleaned up obsolete root slide/audit scripts, retired watchdog scripts, and one-off diagnostics. |
+| `27c93de` | `feat(finalize): complete backend richness, bug fixes, E2E walkthrough, and observability` | Shipped §1/§2/§4/§6 finalization work: health probe, `x-request-id` middleware, structured logger, lifecycle timestamps, cursor pagination, batched queries, `dev-store` parity, and rate-limit/session fixes. |
+| `63586f1` | `feat(map): draw the ward mosaic on the staff dashboards` | Added interactive ward polygon layers on dispatcher/crew maps (`54` DNCC wards). |
+| `69d07c9` | `feat(dev-store): seed all 54 DNCC wards, not just two` | Full 54-ward Dhaka North dev-store parity. |
+| `7d14742` | `fix(v1-readiness): Prisma implementation of getTicketWithTrail` | Earlier v1 launch fix backing `getTicketWithTrail` on Prisma. |
 
 ---
 
