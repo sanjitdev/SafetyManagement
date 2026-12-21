@@ -48,6 +48,8 @@ import { z } from 'zod';
 import { db } from '@/lib/db-switch';
 import { isDevStore } from '@/lib/dev-store';
 import { generateOtp, hashOtp, OTP_TTL_MS, sendOtp } from '@/lib/auth/otp';
+import { normalizePhone } from '@/lib/auth/phone';
+import { clientIpFrom } from '@/lib/platform/request-context';
 import { rateLimit } from '@/lib/platform/rate-limit';
 import { writeAudit } from '@/lib/platform/audit';
 
@@ -59,20 +61,8 @@ const SendInput = z.object({
 
 const RESEND_COOLDOWN_MS = 60_000;
 
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('8801') && digits.length === 13) return `+${digits}`;
-  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
-  return raw;
-}
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  return (fwd?.split(',')[0]?.trim() ?? req.headers.get('x-real-ip') ?? 'unknown');
-}
-
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
+  const ip = clientIpFrom(req);
   const rl = rateLimit(`send-otp:${ip}`);
   if (!rl.allowed) {
     return NextResponse.json(

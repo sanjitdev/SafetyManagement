@@ -189,7 +189,6 @@ export async function PATCH(
    * first.
    */
   const guardedWrite = async (
-    field: string,
     data: Record<string, unknown>,
   ): Promise<boolean> => {
     const patch = firstResponseStamped
@@ -228,7 +227,7 @@ export async function PATCH(
     }
     beforeValue.wardId = inScope.wardId;
     afterValue.wardId = wardId;
-    if (!(await guardedWrite('wardId', { wardId }))) {
+    if (!(await guardedWrite({ wardId }))) {
       return concurrentWriteResponse(id, 'wardId', expectedVersion);
     }
     changed = true;
@@ -253,7 +252,7 @@ export async function PATCH(
     }
     beforeValue.categoryId = inScope.categoryId;
     afterValue.categoryId = categoryId;
-    if (!(await guardedWrite('categoryId', { categoryId }))) {
+    if (!(await guardedWrite({ categoryId }))) {
       return concurrentWriteResponse(id, 'categoryId', expectedVersion);
     }
     changed = true;
@@ -266,7 +265,7 @@ export async function PATCH(
   ) {
     beforeValue.internalNote = inScope.internalNote;
     afterValue.internalNote = internalNote;
-    if (!(await guardedWrite('internalNote', { internalNote }))) {
+    if (!(await guardedWrite({ internalNote }))) {
       return concurrentWriteResponse(id, 'internalNote', expectedVersion);
     }
     changed = true;

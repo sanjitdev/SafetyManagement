@@ -40,7 +40,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
-import { nowMs } from '@/lib/format/clock';
+import { formatAge } from '@/lib/format/datetime';
 import { errorFields, logger } from '@/lib/platform/logger';
 import type {
   DispatcherMapProps,
@@ -513,7 +513,7 @@ export default function DispatcherMapPage() {
           >
             {lastFetchAt && (
               <span lang={lang}>
-                {lang === 'bn' ? 'সর্বশেষ:' : 'Last:'} {formatAge(lastFetchAt, lang)}
+                {lang === 'bn' ? 'সর্বশেষ:' : 'Last:'} {formatAge(lastFetchAt, lang, { justNow: true })}
               </span>
             )}
           </div>
@@ -811,7 +811,7 @@ function SidePanel({
             color: 'var(--color-ink)',
           }}
         >
-          {formatAge(pin.createdAt, lang)}
+          {formatAge(pin.createdAt, lang, { justNow: true })}
         </dd>
 
         <dt
@@ -1138,21 +1138,4 @@ function MapEmpty({ lang }: { lang: Language }) {
       </p>
     </div>
   );
-}
-
-function formatAge(iso: string, lang: Language): string {
-  const ms = nowMs() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) {
-    return lang === 'bn' ? 'এইমাত্র' : 'just now';
-  }
-  if (minutes < 60) {
-    return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return lang === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours} hr ago`;
-  }
-  const days = Math.floor(hours / 24);
-  return lang === 'bn' ? `${days} দিন আগে` : `${days} day ago`;
 }

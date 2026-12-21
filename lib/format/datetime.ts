@@ -36,6 +36,7 @@
  */
 
 import type { Language } from '@/lib/i18n/keys';
+import { nowMs } from '@/lib/format/clock';
 
 const LOCALE: Record<Language, string> = {
   bn: 'bn-BD',
@@ -202,4 +203,49 @@ export function formatWeekdayForDay(
   } catch {
     return '';
   }
+}
+
+/**
+ * Format a compact relative age (`5 min ago` / `৫ মিনিট আগে`).
+ * Set `justNow: true` to collapse `< 1 minute` into `just now` / `এইমাত্র`.
+ */
+export function formatAge(
+  iso: string,
+  lang: Language,
+  options?: { justNow?: boolean },
+): string {
+  const ms = nowMs() - new Date(iso).getTime();
+  const minutes = Math.floor(ms / 60_000);
+  if (options?.justNow && minutes < 1) {
+    return lang === 'bn' ? 'এইমাত্র' : 'just now';
+  }
+  if (minutes < 60) {
+    return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return lang === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours} hr ago`;
+  }
+  const days = Math.floor(hours / 24);
+  return lang === 'bn' ? `${days} দিন আগে` : `${days} day ago`;
+}
+
+/**
+ * Format an ISO timestamp into the local `YYYY-MM-DDTHH:mm` value expected
+ * by `<input type="datetime-local">`.
+ */
+export function formatLocalDateTimeInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    d.getFullYear() +
+    '-' +
+    pad(d.getMonth() + 1) +
+    '-' +
+    pad(d.getDate()) +
+    'T' +
+    pad(d.getHours()) +
+    ':' +
+    pad(d.getMinutes())
+  );
 }

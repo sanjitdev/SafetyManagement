@@ -216,7 +216,6 @@
 .legend-new { background: var(--color-status-submitted); }.legend-progress { background: var(--color-status-in-progress); }.legend-resolved { background: var(--color-status-resolved); }
 .admin-map-view { height: 262px; position: relative; background: var(--color-surface-sunken); }
 .admin-map-view > div { width: 100%; height: 100%; }
-.admin-map-loading { width: 100%; height: 100%; min-height: 262px; background: var(--color-surface-raised); }
 .admin-view-all { display: inline-flex; align-items: center; gap: 4px; color: var(--color-primary); text-decoration: none; font-size: var(--text-micro); font-weight: 650; white-space: nowrap; }
 .admin-view-all:hover { color: var(--color-primary-hover); }
 .admin-reports-list { min-height: 262px; padding: 2px 14px; }
@@ -1024,25 +1023,6 @@ h1, h2, h3, h4 {
 }
 
 /*
- * 8px rhythm utilities.
- *
- * The spacing scale in tokens.css is the source of truth; these are
- * thin aliases for the cases where a class reads better than an inline
- * style object. They exist so a page can opt into the rhythm without
- * hard-coding pixels.
- */
-.stack-1 > * + * { margin-top: var(--space-1); }
-.stack-2 > * + * { margin-top: var(--space-2); }
-.stack-3 > * + * { margin-top: var(--space-3); }
-.stack-4 > * + * { margin-top: var(--space-4); }
-.stack-5 > * + * { margin-top: var(--space-5); }
-.stack-6 > * + * { margin-top: var(--space-6); }
-
-.cluster-2 { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.cluster-3 { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
-.cluster-4 { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
-
-/*
  * Focus ring — the whole app.
  *
  * The admin surfaces previously had no visible focus indicator at all,
@@ -1097,19 +1077,6 @@ h1, h2, h3, h4 {
   .dispatcher-grid {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: auto minmax(0, 1fr);
-  }
-}
-
-/*
- * Brand link (app/home/page.tsx) — keep "CityFix" + dot visible on
- * narrow viewports by hiding the city name span when the brand can't
- * fit it. The text-overflow ellipsis fallback in the inline style
- * only fires once the parent <Link> would otherwise overflow its
- * container; this media query provides an earlier, friendlier cut.
- */
-@media (max-width: 640px) {
-  .home-brand-city {
-    display: none;
   }
 }
 
@@ -1185,9 +1152,6 @@ h1, h2, h3, h4 {
 }
 
 @media (max-width: 640px) {
-  .dispatcher-queue-list {
-    padding: var(--space-3) !important;
-  }
   .dispatcher-queue-row {
     grid-template-columns: auto minmax(0, 1fr) !important;
     gap: var(--space-3) !important;
@@ -1212,13 +1176,6 @@ h1, h2, h3, h4 {
 }
 
 /* Keep field work readable on wide screens and compact on phones. */
-.crew-list-items {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 1120px;
-  margin-inline: auto;
-}
-
 .crew-ticket-content {
   box-sizing: border-box;
   width: 100%;
@@ -1246,10 +1203,6 @@ h1, h2, h3, h4 {
 }
 
 @media (max-width: 640px) {
-  .crew-list-items {
-    padding-inline: var(--space-3) !important;
-  }
-
   .crew-ticket-content {
     padding: var(--space-3) !important;
   }
@@ -1635,7 +1588,6 @@ h1, h2, h3, h4 {
  * bodies all start at the same y.
  */
 .crew-detail-header { justify-content: space-between; gap: 8px; padding: 0 14px; background: var(--color-primary); }
-.crew-detail-id { color: var(--color-on-primary); font-size: 13px; font-weight: 700; letter-spacing: .01em; }
 .crew-detail-header .crew-detail-chip { padding: 3px 9px; border-radius: 99px; color: var(--color-on-primary); background: color-mix(in srgb, var(--color-on-primary) 22%, transparent); font-size: var(--text-micro); font-weight: 650; text-transform: uppercase; white-space: nowrap; }
 .crew-detail-loc { display: flex; align-items: center; gap: 5px; margin: 5px 0 0; color: var(--color-ink-secondary); font-size: var(--text-micro); }
 .crew-detail-loc svg { flex: 0 0 auto; color: var(--color-ink-tertiary); }

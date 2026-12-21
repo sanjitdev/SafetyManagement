@@ -269,7 +269,7 @@ export function WebAuthnCeremony(props: WebAuthnCeremonyProps) {
           type="button"
           onClick={run}
           data-testid="webauthn-ceremony-start"
-          className="admin-btn-primary px-4 py-2 rounded-md focus:outline-none"
+          className="admin-btn-primary px-4 py-2 rounded-md"
         >
           {t(titleKey, null, lang)}
         </button>
@@ -302,10 +302,7 @@ export function WebAuthnCeremony(props: WebAuthnCeremonyProps) {
             >
               {errorCode === 'webauthn_no_credential'
                 ? t('admin.webauthn.error.no_credential', null, lang)
-                : errorCode === 'webauthn_assertion_expired' ||
-                    errorCode === 'webauthn_user_cancel'
-                  ? t('admin.webauthn.error.expired', null, lang)
-                  : t('admin.webauthn.error.expired', null, lang)}
+                : t('admin.webauthn.error.expired', null, lang)}
             </p>
           ) : (
             <p

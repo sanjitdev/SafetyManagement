@@ -234,7 +234,7 @@ export function AdminWebAuthnStepUp(props: AdminWebAuthnStepUpProps) {
             void runStepUp();
           }}
           data-testid="admin-webauthn-step-up-start"
-          className="admin-btn-primary px-4 py-2 rounded-md focus:outline-none"
+          className="admin-btn-primary px-4 py-2 rounded-md"
         >
           {t('admin.webauthn.step_up.title', null, lang)}
         </button>

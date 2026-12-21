@@ -38,6 +38,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
 import { nowMs } from '@/lib/format/clock';
+import { formatAge } from '@/lib/format/datetime';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { useLanguage } from '@/components/useLanguage';
 import { KpiCards, KpiCardsSkeleton, type KpiCard } from '@/components/ui/KpiCards';
@@ -120,29 +121,6 @@ interface TrailEntry {
 }
 
 type CrewFilter = 'all' | 'routed' | 'in_progress';
-
-function formatAge(iso: string, lang: Language): string {
-  const ms = nowMs() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) {
-    return lang === 'bn' ? 'এইমাত্র' : 'just now';
-  }
-  if (minutes < 60) {
-    return lang === 'bn'
-      ? `${minutes} মিনিট আগে`
-      : `${minutes} min ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return lang === 'bn'
-      ? `${hours} ঘণ্টা আগে`
-      : `${hours} hr ago`;
-  }
-  const days = Math.floor(hours / 24);
-  return lang === 'bn'
-    ? `${days} দিন আগে`
-    : `${days} day ago`;
-}
 
 /**
  * The job's location line. The design shows the citizen's own
@@ -900,7 +878,7 @@ export default function CrewPage() {
         const key = `${tk.id}:${entry.toStatus}:${entry.timestamp}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const shortId = shortTicketId(tk.id);
+        const shortId = ticketReference(tk.id);
         let text: string | null = null;
         let tone: 'done' | 'active' | 'plain' = 'plain';
         if (entry.toStatus === 'resolved') {
@@ -1356,7 +1334,7 @@ export default function CrewPage() {
                   </span>
                   <p lang={lang}>{item.text}</p>
                   <time dateTime={item.at} lang={lang}>
-                    {formatAge(item.at, lang)}
+                    {formatAge(item.at, lang, { justNow: true })}
                   </time>
                 </li>
               ))}
@@ -1384,16 +1362,6 @@ export default function CrewPage() {
       </div>
     </div>
   );
-}
-
-/**
- * The ticket id as the crew sees it ("#CF-1024").
- *
- * See `lib/crew/ticket-reference.ts` for why the reference is
- * derived from a hash of the backend id rather than a sequence.
- */
-function shortTicketId(id: string): string {
-  return ticketReference(id);
 }
 
 function CrewJobRow({
@@ -1457,7 +1425,7 @@ function CrewJobRow({
         <span className="crew-job-head">
           <i className={`crew-job-dot is-${ticket.status}`} aria-hidden />
           <strong className="crew-job-id" lang={lang}>
-            #{shortTicketId(ticket.id)}
+            #{ticketReference(ticket.id)}
           </strong>
         </span>
         {/* The location line. */}
@@ -1482,7 +1450,7 @@ function CrewJobRow({
           {formatClockTime(assignedAt(ticket), lang)}
           {estimateText
             ? ` · ${estimateText}`
-            : ` · ${formatAge(ticket.createdAt, lang)}`}
+            : ` · ${formatAge(ticket.createdAt, lang, { justNow: true })}`}
         </span>
       </span>
       <span className="crew-job-status">

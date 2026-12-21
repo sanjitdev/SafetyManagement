@@ -22,7 +22,7 @@
 
 import Link from 'next/link';
 import { t, type Language } from '@/lib/i18n/keys';
-import { nowMs } from '@/lib/format/clock';
+import { formatAge } from '@/lib/format/datetime';
 import { thumbnailBackground } from '@/lib/format/photo-url';
 import { StatusPill, type StatusKey } from './StatusPill';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
@@ -53,20 +53,6 @@ export interface ReportCardProps {
   className?: string;
   /** Test hook. */
   'data-testid'?: string;
-}
-
-function formatAge(iso: string, lang: Language): string {
-  const ms = nowMs() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) {
-    return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return lang === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours} hr ago`;
-  }
-  const days = Math.floor(hours / 24);
-  return lang === 'bn' ? `${days} দিন আগে` : `${days} day ago`;
 }
 
 export function ReportCard({

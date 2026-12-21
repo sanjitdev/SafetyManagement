@@ -76,6 +76,7 @@ import { cookies } from 'next/headers';
 import { db } from '@/lib/db-switch';
 import { verifyPassword } from '@/lib/auth/password';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
+import { normalizePhone } from '@/lib/auth/phone';
 import { writeAudit } from '@/lib/platform/audit';
 import { chargeFailure } from '@/lib/platform/rate-limit';
 import {
@@ -89,13 +90,6 @@ const LoginInput = z.object({
   password: z.string().min(1).max(200),
   citySlug: z.string().min(1).default('dhaka-north'),
 });
-
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('8801') && digits.length === 13) return `+${digits}`;
-  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
-  return raw;
-}
 
 export async function POST(req: NextRequest) {
   let body: unknown;

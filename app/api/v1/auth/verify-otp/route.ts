@@ -28,6 +28,8 @@ import { z } from 'zod';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db-switch';
 import { verifyOtp, OTP_MAX_ATTEMPTS, OTP_TTL_MS } from '@/lib/auth/otp';
+import { normalizePhone } from '@/lib/auth/phone';
+import { clientIpFrom } from '@/lib/platform/request-context';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
 import { writeAudit } from '@/lib/platform/audit';
 import { rateLimit } from '@/lib/platform/rate-limit';
@@ -39,20 +41,8 @@ const VerifyInput = z.object({
   scope: z.enum(['registration', 'login', 'password-reset']).default('registration'),
 });
 
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('8801') && digits.length === 13) return `+${digits}`;
-  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
-  return raw;
-}
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  return (fwd?.split(',')[0]?.trim() ?? req.headers.get('x-real-ip') ?? 'unknown');
-}
-
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
+  const ip = clientIpFrom(req);
   const rl = rateLimit(`verify-otp:${ip}`);
   if (!rl.allowed) {
     return NextResponse.json(

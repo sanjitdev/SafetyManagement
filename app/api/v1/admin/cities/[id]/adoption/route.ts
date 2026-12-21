@@ -18,6 +18,7 @@ import { db, getActiveSession } from '@/lib/db-switch';
 import { ApiError, requireRole } from '@/lib/auth/guards';
 import {
   buildAdoptionDashboard,
+  normaliseBoundary,
   type AdoptionCityRow,
 } from '@/lib/admin/adoption';
 import {
@@ -144,24 +145,6 @@ export async function GET(
     }
     return NextResponse.json({ error: 'unhandled' }, { status: 500 });
   }
-}
-
-/**
- * Normalise a date boundary to an ISO timestamp. A bare `YYYY-MM-DD`
- * becomes the start of that day for the lower bound and the END of
- * that day for the upper bound, so a "last 7 days" range covers the
- * whole final day.
- */
-function normaliseBoundary(value: string, isStart: boolean): string {
-  const v = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    return isStart ? `${v}T00:00:00.000Z` : `${v}T23:59:59.999Z`;
-  }
-  const parsed = Date.parse(v);
-  if (Number.isNaN(parsed)) {
-    return isStart ? new Date(0).toISOString() : new Date().toISOString();
-  }
-  return new Date(parsed).toISOString();
 }
 
 function toIsoOf(value: string | Date | null | undefined): string | null {

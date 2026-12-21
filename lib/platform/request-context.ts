@@ -78,3 +78,14 @@ export function requestIdFrom(request: {
     return null;
   }
 }
+
+/**
+ * Extract the caller IP address from standard proxy headers (`x-forwarded-for`,
+ * falling back to `x-real-ip` or `'unknown'`).
+ */
+export function clientIpFrom(request: {
+  headers: { get(name: string): string | null };
+}): string {
+  const fwd = request.headers.get('x-forwarded-for');
+  return fwd?.split(',')[0]?.trim() ?? request.headers.get('x-real-ip') ?? 'unknown';
+}

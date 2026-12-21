@@ -21,6 +21,7 @@
 
 import { useEffect, useState } from 'react';
 import { t, type Language } from '@/lib/i18n/keys';
+import { formatLocalDateTimeInput } from '@/lib/format/datetime';
 import { SkeletonBlock, SkeletonStatus } from '@/components/ui/Skeleton';
 import {
   TICKET_STATUS_VALUES,
@@ -315,7 +316,7 @@ export function AdminTicketsFilters({
           id="tickets-filter-from"
           data-testid="admin-tickets-filter-from"
           type="datetime-local"
-          value={from ? toLocalInput(from) : ''}
+          value={from ? formatLocalDateTimeInput(from) : ''}
           onChange={(e) =>
             setFrom(
               e.target.value
@@ -335,7 +336,7 @@ export function AdminTicketsFilters({
           id="tickets-filter-to"
           data-testid="admin-tickets-filter-to"
           type="datetime-local"
-          value={to ? toLocalInput(to) : ''}
+          value={to ? formatLocalDateTimeInput(to) : ''}
           onChange={(e) =>
             setTo(
               e.target.value
@@ -389,21 +390,5 @@ export function AdminTicketsFilters({
         </button>
       </div>
     </div>
-  );
-}
-
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return (
-    d.getFullYear() +
-    '-' +
-    pad(d.getMonth() + 1) +
-    '-' +
-    pad(d.getDate()) +
-    'T' +
-    pad(d.getHours()) +
-    ':' +
-    pad(d.getMinutes())
   );
 }

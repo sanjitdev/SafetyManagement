@@ -73,7 +73,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { t, TRANSLATIONS, type Language } from '@/lib/i18n/keys';
-import { nowMs } from '@/lib/format/clock';
+import { formatAge } from '@/lib/format/datetime';
 import { firstDisplayablePhotoUrl, thumbnailBackground } from '@/lib/format/photo-url';
 import { PhotoPlaceholder } from '@/components/ui/PhotoPlaceholder';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -126,17 +126,6 @@ interface ActivityResponse {
     createdAt: string;
   }>;
   categories: CategoryRow[];
-}
-
-function formatAge(iso: string, lang: Language): string {
-  const ms = nowMs() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return lang === 'bn' ? 'এইমাত্র' : 'just now';
-  if (minutes < 60) return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return lang === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours} hr ago`;
-  const days = Math.floor(hours / 24);
-  return lang === 'bn' ? `${days} দিন আগে` : `${days} day ago`;
 }
 
 /**
@@ -796,7 +785,7 @@ function FeedRow({
             </span>
           )}
           <span lang={lang} style={{ whiteSpace: 'nowrap' }}>
-            {formatAge(item.createdAt, lang)}
+            {formatAge(item.createdAt, lang, { justNow: true })}
           </span>
           {isNew && (
             <span

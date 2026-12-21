@@ -22,6 +22,7 @@ import { ApiError, requireRole } from '@/lib/auth/guards';
 import {
   buildAdoptionCsvRows,
   buildAdoptionDashboard,
+  normaliseBoundary,
 } from '@/lib/admin/adoption';
 import {
   listCityCitizens,
@@ -115,16 +116,4 @@ export async function GET(
     }
     return NextResponse.json({ error: 'unhandled' }, { status: 500 });
   }
-}
-
-function normaliseBoundary(value: string, isStart: boolean): string {
-  const v = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    return isStart ? `${v}T00:00:00.000Z` : `${v}T23:59:59.999Z`;
-  }
-  const parsed = Date.parse(v);
-  if (Number.isNaN(parsed)) {
-    return isStart ? new Date(0).toISOString() : new Date().toISOString();
-  }
-  return new Date(parsed).toISOString();
 }

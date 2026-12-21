@@ -16,8 +16,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { t, type Language } from '@/lib/i18n/keys';
-import { nowMs } from '@/lib/format/clock';
+import { t } from '@/lib/i18n/keys';
+import { formatAge } from '@/lib/format/datetime';
 import { useSession } from '@/components/SessionProvider';
 import { useLanguage } from '@/components/useLanguage';
 import { ticketReference } from '@/lib/crew/ticket-reference';
@@ -45,25 +45,6 @@ interface HistoryTicket {
   createdAt: string;
   resolvedAt?: string | null;
   trail?: TrailEntry[];
-}
-
-function formatAge(iso: string, lang: Language): string {
-  const ms = nowMs() - new Date(iso).getTime();
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return lang === 'bn' ? 'এইমাত্র' : 'just now';
-  if (minutes < 60) {
-    return lang === 'bn' ? `${minutes} মিনিট আগে` : `${minutes} min ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return lang === 'bn' ? `${hours} ঘণ্টা আগে` : `${hours} hr ago`;
-  }
-  const days = Math.floor(hours / 24);
-  return lang === 'bn' ? `${days} দিন আগে` : `${days} day ago`;
-}
-
-function shortTicketId(id: string): string {
-  return ticketReference(id);
 }
 
 export default function CrewActivityPage() {
@@ -134,7 +115,7 @@ export default function CrewActivityPage() {
     }> = [];
     for (const tk of tickets) {
       for (const entry of tk.trail ?? []) {
-        const shortId = shortTicketId(tk.id);
+        const shortId = ticketReference(tk.id);
         let text: string | null = null;
         let tone: 'done' | 'active' | 'plain' = 'plain';
         if (entry.toStatus === 'resolved') {
@@ -224,7 +205,7 @@ export default function CrewActivityPage() {
                 </span>
                 <p lang={lang}>{item.text}</p>
                 <time dateTime={item.at} lang={lang}>
-                  {formatAge(item.at, lang)}
+                  {formatAge(item.at, lang, { justNow: true })}
                 </time>
               </li>
             ))}

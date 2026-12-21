@@ -917,3 +917,18 @@ export function buildAdoptionCsvRows(
   ]);
   return { header, rows };
 }
+
+/**
+ * Normalise a query date boundary (`YYYY-MM-DD` or ISO) to a full UTC ISO string.
+ */
+export function normaliseBoundary(value: string, isStart: boolean): string {
+  const v = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return isStart ? `${v}T00:00:00.000Z` : `${v}T23:59:59.999Z`;
+  }
+  const parsed = Date.parse(v);
+  if (Number.isNaN(parsed)) {
+    return isStart ? new Date(0).toISOString() : new Date().toISOString();
+  }
+  return new Date(parsed).toISOString();
+}

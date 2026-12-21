@@ -35,10 +35,11 @@ import { cookies } from 'next/headers';
 import { db } from '@/lib/db-switch';
 import { hashPassword } from '@/lib/auth/password';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
+import { normalizePhone } from '@/lib/auth/phone';
 import { writeAudit } from '@/lib/platform/audit';
 import { rateLimit } from '@/lib/platform/rate-limit';
 import { errorFields, logger } from '@/lib/platform/logger';
-import { requestIdFrom } from '@/lib/platform/request-context';
+import { clientIpFrom, requestIdFrom } from '@/lib/platform/request-context';
 import { randomUUID } from 'node:crypto';
 
 const RegisterInput = z.object({
@@ -55,20 +56,6 @@ const RegisterInput = z.object({
   // we hard-bind to the citizen's city via the city slug (Dhaka North).
   citySlug: z.string().min(1).default('dhaka-north'),
 });
-
-function normalizePhone(raw: string): string {
-  // Accept "+8801XXXXXXXXX", "8801XXXXXXXXX", or "01XXXXXXXXX" → "+8801XXXXXXXXX"
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('8801') && digits.length === 13) return `+${digits}`;
-  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
-  return raw;
-}
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  if (fwd) return fwd.split(',')[0]?.trim() ?? 'unknown';
-  return req.headers.get('x-real-ip') ?? 'unknown';
-}
 
 export async function POST(req: NextRequest) {
   // ── The log context for this request ──────────────────────────────
@@ -87,7 +74,7 @@ export async function POST(req: NextRequest) {
   };
 
   // Per-IP rate limit
-  const ip = clientIp(req);
+  const ip = clientIpFrom(req);
   const rl = rateLimit(`register:${ip}`);
   if (!rl.allowed) {
     return NextResponse.json(

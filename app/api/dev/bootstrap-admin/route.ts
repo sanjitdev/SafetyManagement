@@ -56,14 +56,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db-switch';
 import { createSession, SESSION_COOKIE } from '@/lib/auth/session';
+import { normalizePhone } from '@/lib/auth/phone';
 import { writeAudit } from '@/lib/platform/audit';
-
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (digits.startsWith('8801') && digits.length === 13) return `+${digits}`;
-  if (digits.startsWith('01') && digits.length === 11) return `+880${digits.slice(1)}`;
-  return raw;
-}
 
 export async function POST(req: NextRequest) {
   // Read the flag ONCE. Next's ambient types narrow
